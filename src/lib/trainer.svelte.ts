@@ -11,17 +11,16 @@ import {
 	positionKey,
 	toMoveText
 } from '#lib/opening.ts';
+import { schedule } from '#lib/schedule.svelte.ts';
+import { cardKeys } from '#lib/schedule.ts';
 import { playSound } from '#lib/sound.ts';
-import { loadProgress, saveProgress } from '#lib/storage.ts';
 import {
 	attemptMove,
 	phaseOf,
 	playReply,
 	positionOf,
-	resumeTraining,
 	startNextLine,
 	startTraining,
-	toProgress,
 	type Training
 } from '#lib/training.ts';
 
@@ -46,27 +45,18 @@ export interface Annotation {
 	text: string;
 }
 
-/** Trains one chapter, saving the progress as it goes. */
+/** Plays through the lines of an opening and schedules the moves for review. */
 export class Trainer {
-	readonly #chapterId: string;
 	readonly #opening: Opening;
 	#training: Training;
 	/** How many moves are on the board while the user looks back through the line. */
 	#browsedPly = $state<number>();
 	#timer: ReturnType<typeof setTimeout> | undefined;
 
-	constructor(chapterId: string, opening: Opening) {
-		this.#chapterId = chapterId;
+	constructor(opening: Opening) {
 		this.#opening = opening;
-		const progress = loadProgress(chapterId);
-		this.#training = $state.raw(
-			progress ? resumeTraining(opening, progress) : startTraining(opening)
-		);
+		this.#training = $state.raw(startTraining(opening));
 		this.#scheduleReply();
-	}
-
-	isFor(opening: Opening) {
-		return this.#opening === opening;
 	}
 
 	stop() {
@@ -153,13 +143,14 @@ export class Trainer {
 		this.#browsedPly = shown === ply ? undefined : shown;
 	}
 
-	restart() {
-		this.#browsedPly = undefined;
-		this.#set(startTraining(this.#opening));
-	}
-
 	play(from: SquareName, to: SquareName) {
-		this.#set(attemptMove(this.#opening, this.#training, from, to));
+		const training = attemptMove(this.#opening, this.#training, from, to);
+		const { lineIndex, ply, mistakes } = this.#training;
+		if (training !== this.#training && mistakes === 0) {
+			const key = cardKeys(this.#opening)[lineIndex][ply];
+			if (key) schedule.record(key, training.mistakes === 0);
+		}
+		this.#set(training);
 	}
 
 	nextLine() {
@@ -211,7 +202,6 @@ export class Trainer {
 	#set(training: Training) {
 		const { ply, mistakes } = this.#training;
 		this.#training = training;
-		saveProgress(this.#chapterId, toProgress(this.#opening, training));
 		if (training.mistakes > mistakes) void playSound('mistake');
 		else if (training.ply > ply) void playSound(this.#played.at(-1)?.capture ? 'capture' : 'move');
 		this.#scheduleReply();

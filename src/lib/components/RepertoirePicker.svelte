@@ -1,12 +1,15 @@
 <script lang="ts">
 	import { parseOpening } from '#lib/opening.ts';
 	import type { Study } from '#lib/repertoire.ts';
+	import { inDays, schedule } from '#lib/schedule.svelte.ts';
 
 	interface Props {
 		studies: Study[];
 		selectedId: string | undefined;
+		reviewing: boolean;
 		updating: boolean;
 		error: string;
+		onreview: () => void;
 		onadd: () => void;
 		onupdate: () => void;
 		ondelete: (chapterIds: string[]) => void;
@@ -15,8 +18,10 @@
 	let {
 		studies,
 		selectedId = $bindable(),
+		reviewing,
 		updating,
 		error,
+		onreview,
 		onadd,
 		onupdate,
 		ondelete
@@ -30,13 +35,24 @@
 	// One list across every study. The study name stays available for the tooltip.
 	const chapters = $derived(
 		studies.flatMap((study) =>
-			study.chapters.map((chapter) => ({
-				...chapter,
-				study: study.name,
-				lines: parseOpening(chapter.pgn)?.lines.length ?? 0
-			}))
+			study.chapters.map((chapter) => {
+				const opening = parseOpening(chapter.pgn);
+				return {
+					...chapter,
+					study: study.name,
+					opening,
+					due: opening ? schedule.dueCount(opening) : 0,
+					new: opening ? schedule.newCount(opening) : 0
+				};
+			})
 		)
 	);
+	const openings = $derived(chapters.flatMap(({ opening }) => opening ?? []));
+	const due = $derived(schedule.dueCount(...openings));
+	const daysUntilDue = $derived(schedule.daysUntilDue(...openings));
+
+	const count = (amount: number, noun: string) => `${amount} ${noun}${amount === 1 ? '' : 's'}`;
+
 	// An update can drop chapters that were marked, so only count the ones still listed.
 	const marked = $derived(chapters.filter(({ id }) => markedIds.includes(id)));
 
@@ -142,6 +158,27 @@
 		{error}
 	</p>
 
+	{#if due > 0 && !reviewing}
+		<button
+			type="button"
+			class="cursor-pointer border-b-[0.5px] border-white/25 px-3 py-2 text-left text-sm text-amber-200 hover:bg-white/5 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60"
+			onclick={() => {
+				stopDeleting();
+				onreview();
+			}}
+		>
+			Review {count(due, 'move')}
+		</button>
+	{:else if daysUntilDue !== undefined}
+		<p class="border-b-[0.5px] border-white/25 px-3 py-2 text-sm text-white/50">
+			{#if due > 0}
+				{count(due, 'move')} left to review
+			{:else}
+				Next review {inDays(daysUntilDue)}
+			{/if}
+		</p>
+	{/if}
+
 	{#if chapters.length === 0}
 		<p class="p-3 text-sm text-white/50">No repertoires yet.</p>
 	{:else}
@@ -168,12 +205,22 @@
 							onclick={() => (selectedId = chapter.id)}
 						>
 							<span class="flex-1 truncate">{chapter.name}</span>
-							<span
-								class="text-xs text-white/40 tabular-nums"
-								title={`${chapter.lines} ${chapter.lines === 1 ? 'line' : 'lines'}`}
-							>
-								{chapter.lines}
-							</span>
+							{#if chapter.due > 0}
+								<span
+									class="text-xs text-amber-200 tabular-nums"
+									title={`${count(chapter.due, 'move')} to review`}
+								>
+									{chapter.due} due
+								</span>
+							{/if}
+							{#if chapter.new > 0}
+								<span
+									class="text-xs text-white/40 tabular-nums"
+									title={`${count(chapter.new, 'move')} not played yet`}
+								>
+									{chapter.new} new
+								</span>
+							{/if}
 						</button>
 					{/if}
 				</li>

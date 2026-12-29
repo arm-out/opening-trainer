@@ -1,7 +1,7 @@
 import { normalizeMove, type Position } from 'chessops/chess';
 import type { SquareName } from 'chessops/types';
 import { isNormal } from 'chessops/types';
-import { makeUci, parseSquare } from 'chessops/util';
+import { parseSquare } from 'chessops/util';
 import type { Opening, OpeningMove } from '#lib/opening.ts';
 
 export type LineResult = 'untrained' | 'right' | 'wrong';
@@ -18,20 +18,6 @@ export interface Training {
 	reviewing: boolean;
 }
 
-/**
- * A training as it's saved. Lines are identified by their moves instead of their index, so that
- * progress survives changes to the study.
- */
-export interface Progress {
-	/** Untrained lines are left out. */
-	results: Record<string, LineResult>;
-	line: string;
-	ply: number;
-	mistakes: number;
-	failed: boolean;
-	reviewing: boolean;
-}
-
 export type Phase = 'move' | 'reply' | 'line-end' | 'finished';
 
 export function startTraining({ lines }: Opening): Training {
@@ -43,49 +29,6 @@ export function startTraining({ lines }: Opening): Training {
 		failed: false,
 		reviewing: false
 	};
-}
-
-export function toProgress({ lines }: Opening, training: Training): Progress {
-	const { results, lineIndex, ply, mistakes, failed, reviewing } = training;
-	const trained = lines
-		.map((line, index) => [lineKey(line), results[index]] as const)
-		.filter(([, result]) => result !== 'untrained');
-	return {
-		results: Object.fromEntries(trained),
-		line: lineKey(lines[lineIndex] ?? []),
-		ply,
-		mistakes,
-		failed,
-		reviewing
-	};
-}
-
-/** Picks up from saved progress. Lines that were added or changed since then are untrained. */
-export function resumeTraining(opening: Opening, progress: Progress): Training {
-	const { lines } = opening;
-	const keys = lines.map(lineKey);
-	const { ply, mistakes, failed, reviewing } = progress;
-	const training: Training = {
-		results: keys.map((key) => progress.results[key] ?? 'untrained'),
-		lineIndex: keys.indexOf(progress.line),
-		ply,
-		mistakes,
-		failed,
-		reviewing
-	};
-	if (training.lineIndex !== -1) return training;
-
-	// The line in progress is no longer in the study.
-	const next = nextLineIndex(training);
-	if (next !== -1) return startLine(training, next);
-	const last = lines.length - 1;
-	return last === -1
-		? startTraining(opening)
-		: { ...startLine(training, last), ply: lines[last].length };
-}
-
-function lineKey(line: OpeningMove[]): string {
-	return line.map(({ move }) => makeUci(move)).join(' ');
 }
 
 export function phaseOf({ lines, side }: Opening, training: Training): Phase {

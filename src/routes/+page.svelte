@@ -8,11 +8,12 @@
 	import { Library } from '#lib/library.svelte.ts';
 	import { parseOpening } from '#lib/opening.ts';
 	import type { Study } from '#lib/repertoire.ts';
-	import { saveSelectedId, STUDIES_KEY } from '#lib/storage.ts';
-	import type { BoardView } from '#lib/trainer.svelte.ts';
-	import { trainerFor } from '#lib/trainers.ts';
+	import { schedule } from '#lib/schedule.svelte.ts';
+	import { HISTORY_KEY, saveSelectedId, STUDIES_KEY } from '#lib/storage.ts';
+	import { type BoardView, Trainer } from '#lib/trainer.svelte.ts';
 	import { INITIAL_FEN } from 'chessops/fen';
 	import type { SquareName } from 'chessops/types';
+	import { untrack } from 'svelte';
 
 	const library = new Library();
 	let addingStudy = $state(false);
@@ -22,7 +23,57 @@
 	});
 
 	const opening = $derived(library.selected && parseOpening(library.selected.pgn));
-	const trainer = $derived(library.selected && opening && trainerFor(library.selected.id, opening));
+
+	// Reviewing goes through the due moves of every opening. Otherwise it's the selected opening's due
+	// and new moves. Setting this again starts over with what needs playing by then.
+	let session = $state.raw({ reviewing: false });
+	const trainer = $derived.by(() => {
+		const { reviewing } = session;
+		// Grading a move changes the schedule, which shouldn't change the lines being played.
+		return opening && untrack(() => new Trainer(schedule.toStudy(opening, !reviewing)));
+	});
+	$effect(() => {
+		const current = trainer;
+		return () => current?.stop();
+	});
+
+	const nextToReview = $derived(
+		library.studies
+			.flatMap(({ chapters }) => chapters)
+			.find(({ pgn }) => {
+				const opening = parseOpening(pgn);
+				return opening && schedule.dueCount(opening) > 0;
+			})
+	);
+	const waiting = $derived(
+		trainer?.phase === 'line-end' ||
+			(session.reviewing && trainer?.phase === 'finished' && nextToReview !== undefined)
+	);
+
+	function startReview() {
+		if (!nextToReview) return;
+		library.selectedId = nextToReview.id;
+		session = { reviewing: true };
+	}
+
+	function studySelected() {
+		session = { reviewing: false };
+	}
+
+	function restart() {
+		if (opening) schedule.forget(opening);
+		studySelected();
+	}
+
+	function advance() {
+		if (trainer?.phase === 'finished') startReview();
+		else trainer?.nextLine();
+	}
+
+	function handleFocus() {
+		const newDay = schedule.refresh();
+		if (newDay && trainer?.phase === 'finished') session = { ...session };
+	}
 
 	const emptyBoard: BoardView = {
 		fen: INITIAL_FEN,
@@ -49,34 +100,36 @@
 
 	function continueTraining(event: KeyboardEvent) {
 		// Space still ticks the checkboxes used for deleting.
-		if (event.target instanceof HTMLInputElement || trainer?.phase !== 'line-end') return;
+		if (event.target instanceof HTMLInputElement || !waiting) return;
 		event.preventDefault();
-		trainer.nextLine();
+		advance();
 	}
 
 	// Only set for presses that start at the end of a line, so playing the last move doesn't count.
 	let press: { x: number; y: number } | undefined;
 
 	function handlePointerdown({ clientX: x, clientY: y }: PointerEvent) {
-		press = trainer?.phase === 'line-end' ? { x, y } : undefined;
+		press = waiting ? { x, y } : undefined;
 	}
 
 	function handleClick({ target, clientX, clientY }: MouseEvent) {
 		if (!press || !(target instanceof Element)) return;
 		if (target.closest('a, button, input, label, dialog')) return;
 		const selectingText = Math.hypot(clientX - press.x, clientY - press.y) > 8;
-		if (!selectingText) trainer?.nextLine();
+		if (!selectingText) advance();
 	}
 </script>
 
-<!-- Another tab changed the saved studies. A null key means storage was cleared. -->
+<!-- Another tab changed what's saved. A null key means storage was cleared. -->
 <svelte:window
 	onkeydown={handleKeydown}
 	onpointerdown={handlePointerdown}
 	onclick={handleClick}
 	onstorage={({ key }) => {
 		if (key === STUDIES_KEY || key === null) library.reload();
+		if (key === HISTORY_KEY || key === null) schedule.reload();
 	}}
+	onfocus={handleFocus}
 />
 
 <svelte:head>
@@ -95,9 +148,17 @@
 	>
 		<RepertoirePicker
 			studies={library.studies}
-			bind:selectedId={library.selectedId}
+			bind:selectedId={
+				() => library.selectedId,
+				(id) => {
+					library.selectedId = id;
+					studySelected();
+				}
+			}
+			reviewing={session.reviewing}
 			updating={library.updating}
-			error={library.error}
+			error={[library.error, schedule.error].filter(Boolean).join(' ')}
+			onreview={startReview}
 			onadd={() => (addingStudy = true)}
 			onupdate={() => library.update()}
 			ondelete={(ids: string[]) => library.deleteChapters(ids)}
@@ -114,9 +175,17 @@
 			onmove={(from: SquareName, to: SquareName) => trainer?.play(from, to)}
 		/>
 		<div class="mt-3 min-h-8.5">
-			{#if trainer && trainer.results.length > 0}
+			{#if trainer && opening && opening.lines.length > 0}
 				{#key trainer}
-					<TrainingProgress {trainer} />
+					<TrainingProgress
+						{trainer}
+						reviewing={session.reviewing ? library.selected?.name : undefined}
+						daysUntilDue={schedule.daysUntilDue(opening)}
+						moreToReview={nextToReview !== undefined}
+						onadvance={advance}
+						onstop={studySelected}
+						onrestart={restart}
+					/>
 				{/key}
 			{:else if library.selected}
 				<p class="text-xs text-white/50">This chapter has no moves to train.</p>
@@ -130,4 +199,10 @@
 	{/if}
 </main>
 
-<AddStudyDialog bind:open={addingStudy} onadd={(study: Study) => library.add(study)} />
+<AddStudyDialog
+	bind:open={addingStudy}
+	onadd={(study: Study) => {
+		library.add(study);
+		studySelected();
+	}}
+/>

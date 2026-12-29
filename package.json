@@ -57,6 +57,7 @@
 	},
 	"dependencies": {
 		"@lichess-org/chessground": "^10.5.0",
-		"chessops": "^0.15.2"
+		"chessops": "^0.15.2",
+		"ts-fsrs": "^6.0.1"
 	}
 }

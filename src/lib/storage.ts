@@ -1,10 +1,9 @@
 import type { Study } from '#lib/repertoire.ts';
-import type { Progress } from '#lib/training.ts';
+import type { History, Review } from '#lib/schedule.ts';
 
 export const STUDIES_KEY = 'opening-trainer:studies';
+export const HISTORY_KEY = 'opening-trainer:reviews';
 const SELECTED_KEY = 'opening-trainer:selected';
-
-const progressKey = (chapterId: string) => `opening-trainer:progress:${chapterId}`;
 
 export function loadStudies(): Study[] {
 	try {
@@ -42,46 +41,35 @@ export function saveSelectedId(chapterId: string) {
 	}
 }
 
-export function loadProgress(chapterId: string): Progress | undefined {
+export function loadHistory(): History {
 	try {
-		const saved: unknown = JSON.parse(localStorage.getItem(progressKey(chapterId)) ?? 'null');
-		return isProgress(saved) ? saved : undefined;
+		const saved: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '{}');
+		if (typeof saved !== 'object' || saved === null) return {};
+		return Object.fromEntries(
+			Object.entries(saved).filter((entry): entry is [string, Review[]] => isReviews(entry[1]))
+		);
 	} catch {
-		return undefined;
+		return {};
 	}
 }
 
-export function saveProgress(chapterId: string, progress: Progress) {
+/** Returns false if the browser refused to save. */
+export function saveHistory(history: History): boolean {
 	try {
-		localStorage.setItem(progressKey(chapterId), JSON.stringify(progress));
+		localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+		return true;
 	} catch {
-		// Training still works without storage, it just starts over after a reload.
+		return false;
 	}
 }
 
-export function deleteProgress(chapterId: string) {
-	try {
-		localStorage.removeItem(progressKey(chapterId));
-	} catch {
-		// Storage is blocked, so there's nothing saved either.
-	}
-}
-
-function isProgress(value: unknown): value is Progress {
+function isReviews(value: unknown): value is Review[] {
 	return (
-		hasStrings(value, 'line') &&
-		'results' in value &&
-		typeof value.results === 'object' &&
-		value.results !== null &&
-		Object.values(value.results).every((result) => result === 'right' || result === 'wrong') &&
-		'ply' in value &&
-		Number.isInteger(value.ply) &&
-		'mistakes' in value &&
-		Number.isInteger(value.mistakes) &&
-		'failed' in value &&
-		typeof value.failed === 'boolean' &&
-		'reviewing' in value &&
-		typeof value.reviewing === 'boolean'
+		Array.isArray(value) &&
+		value.every(
+			(review) =>
+				Array.isArray(review) && Number.isInteger(review[0]) && [1, 3].includes(review[1] as number)
+		)
 	);
 }
 
