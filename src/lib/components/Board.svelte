@@ -11,7 +11,7 @@
 	};
 </script>
 
-<div {@attach board} class="board aspect-square w-[min(90vmin,40rem)]"></div>
+<div {@attach board} class="board aspect-square w-full"></div>
 
 <style>
 	.board {
