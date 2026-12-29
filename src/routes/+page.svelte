@@ -7,16 +7,21 @@
 	import { Library } from '#lib/library.svelte.ts';
 	import { parseOpening } from '#lib/opening.ts';
 	import type { Study } from '#lib/repertoire.ts';
-	import { STUDIES_KEY } from '#lib/storage.ts';
-	import { type BoardView, trainerFor } from '#lib/trainer.svelte.ts';
+	import { saveSelectedId, STUDIES_KEY } from '#lib/storage.ts';
+	import type { BoardView } from '#lib/trainer.svelte.ts';
+	import { trainerFor } from '#lib/trainers.ts';
 	import { INITIAL_FEN } from 'chessops/fen';
 	import type { SquareName } from 'chessops/types';
 
 	const library = new Library();
 	let addingStudy = $state(false);
 
+	$effect(() => {
+		if (library.selectedId) saveSelectedId(library.selectedId);
+	});
+
 	const opening = $derived(library.selected && parseOpening(library.selected.pgn));
-	const trainer = $derived(opening && trainerFor(opening));
+	const trainer = $derived(library.selected && opening && trainerFor(library.selected.id, opening));
 
 	const emptyBoard: BoardView = {
 		fen: INITIAL_FEN,
@@ -99,7 +104,9 @@
 		/>
 		<div class="mt-3 min-h-8.5">
 			{#if trainer && trainer.results.length > 0}
-				<TrainingProgress {trainer} />
+				{#key trainer}
+					<TrainingProgress {trainer} />
+				{/key}
 			{:else if library.selected}
 				<p class="text-xs text-white/50">This chapter has no moves to train.</p>
 			{/if}

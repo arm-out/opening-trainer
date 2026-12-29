@@ -5,13 +5,16 @@ import type { Color, SquareName } from 'chessops/types';
 import { makeSquare } from 'chessops/util';
 import { type Note, type Opening, type OpeningMove, positionKey } from '#lib/opening.ts';
 import { playSound } from '#lib/sound.ts';
+import { loadProgress, saveProgress } from '#lib/storage.ts';
 import {
 	attemptMove,
 	phaseOf,
 	playReply,
 	positionOf,
+	resumeTraining,
 	startNextLine,
 	startTraining,
+	toProgress,
 	type Training
 } from '#lib/training.ts';
 
@@ -36,17 +39,31 @@ export interface Annotation {
 	text: string;
 }
 
+/** Trains one chapter, saving the progress as it goes. */
 export class Trainer {
+	readonly #chapterId: string;
 	readonly #opening: Opening;
 	#training: Training;
 	/** How many moves are on the board while the user looks back through the line. */
 	#browsedPly = $state<number>();
 	#timer: ReturnType<typeof setTimeout> | undefined;
 
-	constructor(opening: Opening) {
+	constructor(chapterId: string, opening: Opening) {
+		this.#chapterId = chapterId;
 		this.#opening = opening;
-		this.#training = $state.raw(startTraining(opening));
-		this.restart();
+		const progress = loadProgress(chapterId);
+		this.#training = $state.raw(
+			progress ? resumeTraining(opening, progress) : startTraining(opening)
+		);
+		this.#scheduleReply();
+	}
+
+	isFor(opening: Opening) {
+		return this.#opening === opening;
+	}
+
+	stop() {
+		clearTimeout(this.#timer);
 	}
 
 	get reviewing() {
@@ -174,8 +191,13 @@ export class Trainer {
 	#set(training: Training) {
 		const { ply, mistakes } = this.#training;
 		this.#training = training;
+		saveProgress(this.#chapterId, toProgress(this.#opening, training));
 		if (training.mistakes > mistakes) void playSound('mistake');
 		else if (training.ply > ply) void playSound(this.#played.at(-1)?.capture ? 'capture' : 'move');
+		this.#scheduleReply();
+	}
+
+	#scheduleReply() {
 		clearTimeout(this.#timer);
 		if (this.phase !== 'reply') return;
 		this.#timer = setTimeout(
@@ -183,16 +205,4 @@ export class Trainer {
 			REPLY_DELAY
 		);
 	}
-}
-
-const trainers = new WeakMap<Opening, Trainer>();
-
-/** Returns the same trainer for the same opening, so switching chapters doesn't lose progress. */
-export function trainerFor(opening: Opening): Trainer {
-	let trainer = trainers.get(opening);
-	if (!trainer) {
-		trainer = new Trainer(opening);
-		trainers.set(opening, trainer);
-	}
-	return trainer;
 }

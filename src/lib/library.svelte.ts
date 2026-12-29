@@ -1,11 +1,12 @@
 import { fetchStudy, StudyImportError } from '#lib/lichess.ts';
 import type { Repertoire, Study } from '#lib/repertoire.ts';
-import { loadStudies, saveStudies } from '#lib/storage.ts';
+import { loadSelectedId, loadStudies, saveStudies } from '#lib/storage.ts';
+import { discardTrainer } from '#lib/trainers.ts';
 
 /** The imported studies, kept in sync with local storage. */
 export class Library {
 	studies = $state.raw<Study[]>([]);
-	selectedId = $state<string>();
+	selectedId = $state(loadSelectedId());
 	updating = $state(false);
 	error = $state('');
 
@@ -101,6 +102,8 @@ export class Library {
 	}
 
 	#save(studies: Study[]) {
+		const kept = chapterIds(studies);
+		for (const id of chapterIds(this.studies)) if (!kept.includes(id)) discardTrainer(id);
 		this.studies = studies;
 		if (!saveStudies(studies)) {
 			this.error = "Couldn't save to this browser's storage. Changes will be lost on reload.";
@@ -114,6 +117,10 @@ export class Library {
 		);
 		if (!exists) this.selectedId = fallbackId;
 	}
+}
+
+function chapterIds(studies: Study[]): string[] {
+	return studies.flatMap(({ chapters }) => chapters.map(({ id }) => id));
 }
 
 function withoutChapters(study: Study, deletedIds: string[]): Study {

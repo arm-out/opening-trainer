@@ -4,9 +4,12 @@ import { type Opening, parseOpening } from '#lib/opening.ts';
 import {
 	attemptMove,
 	phaseOf,
+	type Progress,
 	playReply,
+	resumeTraining,
 	startNextLine,
 	startTraining,
+	toProgress,
 	type Training
 } from '#lib/training.ts';
 
@@ -193,5 +196,54 @@ describe('training', () => {
 		expect(play(castle, 'e1h1').results).toEqual(['right']);
 		const promote = opening('1. a8=N *', '[FEN "4k3/P7/8/8/8/8/8/4K3 w - - 0 1"]\n[SetUp "1"]');
 		expect(play(promote, 'a7a8').results).toEqual(['right']);
+	});
+});
+
+describe('saved progress', () => {
+	const FORK = '1. e4 e5 (1... c5 2. Nf3) 2. Nf3 (2. f4) *';
+
+	/** Saves a training and resumes it, by default with the same moves. */
+	function reload(subject: Opening, training: Training, updated = subject): Training {
+		const saved = JSON.stringify(toProgress(subject, training));
+		return resumeTraining(updated, JSON.parse(saved) as Progress);
+	}
+
+	it('resumes exactly where it stopped', () => {
+		const subject = opening(FORK);
+		for (const moves of ['e2e4', 'e2e4 d2d4', 'e2e4 g1f3', 'e2e4 d2d4 g1f3 e2e4']) {
+			const training = play(subject, moves);
+			expect(reload(subject, training)).toEqual(training);
+		}
+	});
+
+	it('resumes a repeat of the wrong lines, and a finished opening', () => {
+		const subject = opening('1. e4 (1. d4) *');
+		const reviewing = play(subject, 'a2a3 e2e4 d2d4 e2e4', startTraining(subject));
+		expect(phaseOf(subject, reviewing)).toBe('finished');
+		expect(phaseOf(subject, reload(subject, reviewing))).toBe('finished');
+		const repeat = startNextLine(subject, play(subject, 'a2a3 e2e4 d2d4'));
+		expect(repeat.reviewing).toBe(true);
+		expect(reload(subject, repeat)).toEqual(repeat);
+	});
+
+	it('keeps results by line when the study changes', () => {
+		const before = opening(FORK);
+		const training = play(before, 'e2e4 g1f3 e2e4 d2d4 f2f4');
+		expect(training.results).toEqual(['right', 'wrong', 'untrained']);
+
+		const after = opening('1. e4 e5 (1... c5 2. Nf3) 2. d4 (2. f4) (2. Nf3) *');
+		const resumed = reload(before, training, after);
+		expect(resumed.results).toEqual(['untrained', 'wrong', 'right', 'untrained']);
+		expect(resumed.lineIndex).toBe(1);
+	});
+
+	it('moves on when the line in progress was removed', () => {
+		const before = opening(FORK);
+		const training = play(before, 'e2e4 g1f3 e2e4');
+		const remaining = reload(before, training, opening('1. e4 e5 (1... c5 2. Nf3) 2. Nf3 *'));
+		expect(remaining).toMatchObject({ lineIndex: 1, ply: 0, results: ['right', 'untrained'] });
+
+		const finished = opening('1. e4 e5 2. Nf3 *');
+		expect(phaseOf(finished, reload(before, training, finished))).toBe('finished');
 	});
 });
