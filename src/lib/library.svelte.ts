@@ -1,5 +1,5 @@
 import { fetchStudy, StudyImportError } from '#lib/lichess.ts';
-import type { Study } from '#lib/repertoire.ts';
+import type { Repertoire, Study } from '#lib/repertoire.ts';
 import { loadStudies, saveStudies } from '#lib/storage.ts';
 
 /** The imported studies, kept in sync with local storage. */
@@ -8,6 +8,12 @@ export class Library {
 	selectedId = $state<string>();
 	updating = $state(false);
 	error = $state('');
+
+	get selected(): Repertoire | undefined {
+		return this.studies
+			.flatMap(({ chapters }) => chapters)
+			.find(({ id }) => id === this.selectedId);
+	}
 
 	constructor() {
 		this.reload();

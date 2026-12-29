@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { parseOpening } from '#lib/opening.ts';
 	import type { Study } from '#lib/repertoire.ts';
 
 	interface Props {
@@ -28,7 +29,13 @@
 
 	// One list across every study. The study name stays available for the tooltip.
 	const chapters = $derived(
-		studies.flatMap((study) => study.chapters.map((chapter) => ({ ...chapter, study: study.name })))
+		studies.flatMap((study) =>
+			study.chapters.map((chapter) => ({
+				...chapter,
+				study: study.name,
+				lines: parseOpening(chapter.pgn)?.lines.length ?? 0
+			}))
+		)
 	);
 	// An update can drop chapters that were marked, so only count the ones still listed.
 	const marked = $derived(chapters.filter(({ id }) => markedIds.includes(id)));
@@ -157,10 +164,16 @@
 						<button
 							type="button"
 							aria-pressed={chapter.id === selectedId}
-							class="block w-full cursor-pointer truncate px-3 py-2 text-left text-sm hover:text-white focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60 aria-pressed:bg-white/5 aria-pressed:text-white"
+							class="flex w-full cursor-pointer items-baseline gap-3 px-3 py-2 text-left text-sm hover:text-white focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60 aria-pressed:bg-white/5 aria-pressed:text-white"
 							onclick={() => (selectedId = chapter.id)}
 						>
-							{chapter.name}
+							<span class="flex-1 truncate">{chapter.name}</span>
+							<span
+								class="text-xs text-white/40 tabular-nums"
+								title={`${chapter.lines} ${chapter.lines === 1 ? 'line' : 'lines'}`}
+							>
+								{chapter.lines}
+							</span>
 						</button>
 					{/if}
 				</li>

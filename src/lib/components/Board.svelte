@@ -1,12 +1,46 @@
 <script lang="ts">
 	import { Chessground } from '@lichess-org/chessground';
+	import type { Config } from '@lichess-org/chessground/config';
+	import type { SquareName } from 'chessops/types';
 	import type { Attachment } from 'svelte/attachments';
+	import type { BoardView } from '#lib/trainer.svelte.ts';
 	import '@lichess-org/chessground/assets/chessground.base.css';
 	import '@lichess-org/chessground/assets/chessground.brown.css';
 	import '@lichess-org/chessground/assets/chessground.cburnett.css';
 
+	interface Props {
+		view: BoardView;
+		onmove: (from: SquareName, to: SquareName) => void;
+	}
+
+	let { view, onmove }: Props = $props();
+
+	function toConfig({ fen, orientation, turn, check, lastMove, dests, shapes }: BoardView): Config {
+		return {
+			fen,
+			orientation,
+			turnColor: turn,
+			check,
+			lastMove,
+			viewOnly: !dests,
+			movable: { color: dests && turn, dests },
+			drawable: { autoShapes: shapes }
+		};
+	}
+
 	const board: Attachment<HTMLElement> = (element) => {
-		const ground = Chessground(element, { movable: { free: false } });
+		const ground = Chessground(element, {
+			movable: { free: false },
+			premovable: { enabled: false }
+		});
+
+		function handleMove(from: string, to: string) {
+			onmove(from as SquareName, to as SquareName);
+			ground.set(toConfig(view));
+		}
+
+		ground.set({ movable: { events: { after: handleMove } } });
+		$effect(() => ground.set(toConfig(view)));
 		return () => ground.destroy();
 	};
 </script>
