@@ -84,7 +84,7 @@
 
 <!-- Equal outer columns keep the board centred with the picker beside it. -->
 <main
-	class="grid min-h-dvh grid-cols-[var(--board-size)] place-content-center gap-4 p-4 [--board-size:90vmin] lg:grid-cols-[minmax(0,1fr)_var(--board-size)_minmax(0,1fr)] lg:content-center lg:justify-stretch lg:[--board-size:min(100dvh-7rem,100vw-32rem)]"
+	class="grid min-h-dvh grid-cols-[var(--board-size)] place-content-center gap-4 p-4 [--board-size:min(90vmin,900px)] lg:grid-cols-[minmax(0,1fr)_var(--board-size)_minmax(0,1fr)] lg:content-center lg:justify-stretch lg:[--board-size:min(900px,100dvh-7rem,100vw-32rem)]"
 >
 	<div class="max-lg:order-last lg:h-(--board-size) lg:w-full lg:max-w-72 lg:justify-self-end">
 		<RepertoirePicker
