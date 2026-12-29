@@ -29,6 +29,7 @@ export interface OpeningMove {
 	/** The squares to show on the board, where castling is the king moving two squares. */
 	from: SquareName;
 	to: SquareName;
+	capture: boolean;
 	after: Position;
 	note: Note;
 }
@@ -147,6 +148,8 @@ function play(position: Position, move: NormalMove, data: PgnNodeData[]): Openin
 		move,
 		from: makeSquare(move.from),
 		to: makeSquare(castling ? kingCastlesTo(position.turn, castling) : move.to),
+		// Read from the notation because en passant captures onto an empty square.
+		capture: makeSan(position, move).includes('x'),
 		after,
 		note: toNote(data.flatMap(({ comments }) => comments ?? []))
 	};

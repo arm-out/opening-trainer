@@ -4,6 +4,7 @@ import { makeFen } from 'chessops/fen';
 import type { Color, SquareName } from 'chessops/types';
 import { makeSquare } from 'chessops/util';
 import { type Note, type Opening, type OpeningMove, positionKey } from '#lib/opening.ts';
+import { playSound } from '#lib/sound.ts';
 import {
 	attemptMove,
 	phaseOf,
@@ -146,7 +147,10 @@ export class Trainer {
 	}
 
 	#set(training: Training) {
+		const { ply, mistakes } = this.#training;
 		this.#training = training;
+		if (training.mistakes > mistakes) void playSound('mistake');
+		else if (training.ply > ply) void playSound(this.#played.at(-1)?.capture ? 'capture' : 'move');
 		clearTimeout(this.#timer);
 		if (this.phase !== 'reply') return;
 		this.#timer = setTimeout(

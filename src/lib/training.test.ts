@@ -61,6 +61,11 @@ describe('parseOpening', () => {
 		expect(linesOf(opening('1. e4 e5 2. Nf6 Nc6 *'))).toEqual(['e2e4 e7e5']);
 	});
 
+	it('knows which moves capture, en passant included', () => {
+		const [line] = opening('1. e4 d5 2. exd5 e5 3. dxe6 *').lines;
+		expect(line.map(({ capture }) => capture)).toEqual([false, false, true, false, true]);
+	});
+
 	it('has no lines when there is nothing for the user to play', () => {
 		expect(opening('{ Just text } *').lines).toEqual([]);
 		expect(opening('1. e4 *', BLACK).lines).toEqual([]);
