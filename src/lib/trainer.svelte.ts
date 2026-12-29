@@ -24,6 +24,9 @@ export interface BoardView {
 	turn: Color;
 	check: boolean;
 	lastMove?: [SquareName, SquareName];
+	/** The side the user can move or premove. The board is locked without one. */
+	movable?: Color;
+	/** The user's legal moves, if it's their turn. */
 	dests?: Map<SquareName, SquareName[]>;
 	shapes: DrawShape[];
 }
@@ -36,6 +39,8 @@ export interface Annotation {
 export class Trainer {
 	readonly #opening: Opening;
 	#training: Training;
+	/** How many moves are on the board while the user looks back through the line. */
+	#browsedPly = $state<number>();
 	#timer: ReturnType<typeof setTimeout> | undefined;
 
 	constructor(opening: Opening) {
@@ -68,23 +73,30 @@ export class Trainer {
 		return this.#training.mistakes >= MISTAKES_BEFORE_HINT;
 	}
 
+	get browsing() {
+		return this.#browsedPly !== undefined;
+	}
+
 	/** Whether an arrow shows the move to play: after enough mistakes, or if there are several. */
 	get showingMove() {
-		if (this.phase !== 'move') return false;
+		if (this.phase !== 'move' || this.browsing) return false;
 		const position = positionOf(this.#opening, this.#training);
 		return this.hinting || this.#opening.forks.has(positionKey(position));
 	}
 
 	get view(): BoardView {
-		const position = positionOf(this.#opening, this.#training);
-		const last = this.#played.at(-1);
+		const ply = this.#shownPly;
+		const position = positionOf(this.#opening, { ...this.#training, ply });
+		const last = this.#line.slice(0, ply).at(-1);
+		const locked = this.browsing || this.#lineOver;
 		return {
 			fen: makeFen(position.toSetup()),
 			orientation: this.#opening.side,
 			turn: position.turn,
 			check: position.isCheck(),
 			lastMove: last && [last.from, last.to],
-			dests: this.phase === 'move' ? chessgroundDests(position) : undefined,
+			movable: locked ? undefined : this.#opening.side,
+			dests: !locked && this.phase === 'move' ? chessgroundDests(position) : undefined,
 			shapes: this.#shapes(last?.note ?? this.#opening.intro)
 		};
 	}
@@ -101,7 +113,15 @@ export class Trainer {
 			.filter(({ text }) => text !== '');
 	}
 
+	/** Steps through the moves played so far, without changing where the training is. */
+	browse(step: -1 | 1) {
+		const { ply } = this.#training;
+		const shown = Math.min(Math.max(this.#shownPly + step, 0), ply);
+		this.#browsedPly = shown === ply ? undefined : shown;
+	}
+
 	restart() {
+		this.#browsedPly = undefined;
 		this.#set(startTraining(this.#opening));
 	}
 
@@ -110,11 +130,16 @@ export class Trainer {
 	}
 
 	nextLine() {
+		this.#browsedPly = undefined;
 		this.#set(startNextLine(this.#opening, this.#training));
 	}
 
 	get #line(): OpeningMove[] {
 		return this.#opening.lines[this.#training.lineIndex] ?? [];
+	}
+
+	get #shownPly() {
+		return this.#browsedPly ?? this.#training.ply;
 	}
 
 	get #played() {

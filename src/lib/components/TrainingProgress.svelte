@@ -51,6 +51,8 @@
 						Tap for the {next}
 					</span>
 				</button>
+			{:else if trainer.browsing}
+				<span>Press → to go back to the current move</span>
 			{:else if trainer.mistakes > 0 && !trainer.hinting}
 				<span class="text-red-300">Not that move, try again</span>
 			{:else if trainer.showingMove}

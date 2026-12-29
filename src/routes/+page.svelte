@@ -29,7 +29,19 @@
 	const annotations = $derived(trainer?.annotations ?? []);
 
 	function handleKeydown(event: KeyboardEvent) {
-		if (event.key !== ' ' || event.repeat || addingStudy) return;
+		if (addingStudy) return;
+		if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') browse(event);
+		else if (event.key === ' ' && !event.repeat) continueTraining(event);
+	}
+
+	function browse(event: KeyboardEvent) {
+		// With a modifier these are browser shortcuts, like Cmd+Left to go back a page.
+		if (!trainer || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+		event.preventDefault();
+		trainer.browse(event.key === 'ArrowLeft' ? -1 : 1);
+	}
+
+	function continueTraining(event: KeyboardEvent) {
 		// Space still ticks the checkboxes used for deleting.
 		if (event.target instanceof HTMLInputElement || trainer?.phase !== 'line-end') return;
 		event.preventDefault();
@@ -67,7 +79,7 @@
 
 <!-- Equal outer columns keep the board centred with the picker beside it. -->
 <main
-	class="grid min-h-dvh grid-cols-[var(--board-size)] place-content-center gap-4 p-4 [--board-size:min(90vmin,40rem)] lg:grid-cols-[minmax(0,1fr)_var(--board-size)_minmax(0,1fr)] lg:content-center lg:justify-stretch lg:[--board-size:min(40rem,100dvh-7rem,100vw-32rem)]"
+	class="grid min-h-dvh grid-cols-[var(--board-size)] place-content-center gap-4 p-4 [--board-size:90vmin] lg:grid-cols-[minmax(0,1fr)_var(--board-size)_minmax(0,1fr)] lg:content-center lg:justify-stretch lg:[--board-size:min(100dvh-7rem,100vw-32rem)]"
 >
 	<div class="max-lg:order-last lg:h-(--board-size) lg:w-full lg:max-w-72 lg:justify-self-end">
 		<RepertoirePicker

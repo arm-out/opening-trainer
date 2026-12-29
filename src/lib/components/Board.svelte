@@ -15,37 +15,43 @@
 
 	let { view, onmove }: Props = $props();
 
-	function toConfig({ fen, orientation, turn, check, lastMove, dests, shapes }: BoardView): Config {
+	function toConfig(view: BoardView): Config {
+		const { fen, orientation, turn, check, lastMove, movable, dests, shapes } = view;
 		return {
 			fen,
 			orientation,
 			turnColor: turn,
 			check,
 			lastMove,
-			viewOnly: !dests,
-			movable: { color: dests && turn, dests },
+			viewOnly: !movable,
+			movable: { color: movable, dests },
 			drawable: { autoShapes: shapes }
 		};
 	}
 
 	const board: Attachment<HTMLElement> = (element) => {
-		const ground = Chessground(element, {
-			movable: { free: false },
-			premovable: { enabled: false }
-		});
+		const ground = Chessground(element, { movable: { free: false } });
+
+		function update() {
+			// Turning the board while it's locked would leave it ignoring clicks for good.
+			ground.set({ viewOnly: false });
+			ground.set(toConfig(view));
+			if (!view.movable) ground.cancelMove();
+			else if (view.dests) ground.playPremove();
+		}
 
 		function handleMove(from: string, to: string) {
 			onmove(from as SquareName, to as SquareName);
-			ground.set(toConfig(view));
+			update();
 		}
 
 		ground.set({ movable: { events: { after: handleMove } } });
-		$effect(() => ground.set(toConfig(view)));
+		$effect(update);
 		return () => ground.destroy();
 	};
 </script>
 
-<div {@attach board} class="board aspect-square w-full"></div>
+<div {@attach board} class="board @container aspect-square w-full"></div>
 
 <style>
 	.board {
@@ -69,6 +75,7 @@
 
 	.board :global(coords) {
 		opacity: 1;
+		font-size: max(9px, 1.5cqi);
 		font-weight: 600;
 	}
 
