@@ -18,9 +18,12 @@ import {
 	attemptMove,
 	phaseOf,
 	playReply,
+	type Progress,
 	positionOf,
+	resumeTraining,
 	startNextLine,
 	startTraining,
+	toProgress,
 	type Training
 } from '#lib/training.ts';
 
@@ -45,17 +48,27 @@ export interface Annotation {
 	text: string;
 }
 
+interface Options {
+	/** Where to pick up from. */
+	progress?: Progress;
+	onprogress?: (progress: Progress) => void;
+}
+
 /** Plays through the lines of an opening and schedules the moves for review. */
 export class Trainer {
 	readonly #opening: Opening;
+	readonly #onprogress: Options['onprogress'];
 	#training: Training;
 	/** How many moves are on the board while the user looks back through the line. */
 	#browsedPly = $state<number>();
 	#timer: ReturnType<typeof setTimeout> | undefined;
 
-	constructor(opening: Opening) {
+	constructor(opening: Opening, { progress, onprogress }: Options = {}) {
 		this.#opening = opening;
-		this.#training = $state.raw(startTraining(opening));
+		this.#onprogress = onprogress;
+		this.#training = $state.raw(
+			progress ? resumeTraining(opening, progress) : startTraining(opening)
+		);
 		this.#scheduleReply();
 	}
 
@@ -202,6 +215,7 @@ export class Trainer {
 	#set(training: Training) {
 		const { ply, mistakes } = this.#training;
 		this.#training = training;
+		this.#onprogress?.(toProgress(this.#opening, training));
 		if (training.mistakes > mistakes) void playSound('mistake');
 		else if (training.ply > ply) void playSound(this.#played.at(-1)?.capture ? 'capture' : 'move');
 		this.#scheduleReply();

@@ -9,8 +9,16 @@
 	import { parseOpening } from '#lib/opening.ts';
 	import type { Study } from '#lib/repertoire.ts';
 	import { schedule } from '#lib/schedule.svelte.ts';
-	import { HISTORY_KEY, saveSelectedId, STUDIES_KEY } from '#lib/storage.ts';
+	import {
+		deleteProgress,
+		HISTORY_KEY,
+		loadProgress,
+		saveProgress,
+		saveSelectedId,
+		STUDIES_KEY
+	} from '#lib/storage.ts';
 	import { type BoardView, Trainer } from '#lib/trainer.svelte.ts';
+	import type { Mode } from '#lib/training.ts';
 	import { INITIAL_FEN } from 'chessops/fen';
 	import type { SquareName } from 'chessops/types';
 	import { untrack } from 'svelte';
@@ -24,13 +32,22 @@
 
 	const opening = $derived(library.selected && parseOpening(library.selected.pgn));
 
-	// Reviewing goes through the due moves of every opening. Otherwise it's the selected opening's due
-	// and new moves. Setting this again starts over with what needs playing by then.
-	let session = $state.raw({ reviewing: false });
+	const chapterId = $derived(library.selected?.id);
+
+	// Setting this again starts over with what needs playing by then.
+	let session = $state.raw<{ mode: Mode }>({ mode: 'study' });
 	const trainer = $derived.by(() => {
-		const { reviewing } = session;
+		const { mode } = session;
+		if (!opening || !chapterId) return undefined;
 		// Grading a move changes the schedule, which shouldn't change the lines being played.
-		return opening && untrack(() => new Trainer(schedule.toStudy(opening, !reviewing)));
+		return untrack(() =>
+			mode === 'drill'
+				? new Trainer(opening, {
+						progress: loadProgress(chapterId),
+						onprogress: (progress) => saveProgress(chapterId, progress)
+					})
+				: new Trainer(schedule.toStudy(opening, mode === 'study'))
+		);
 	});
 	$effect(() => {
 		const current = trainer;
@@ -47,22 +64,23 @@
 	);
 	const waiting = $derived(
 		trainer?.phase === 'line-end' ||
-			(session.reviewing && trainer?.phase === 'finished' && nextToReview !== undefined)
+			(session.mode === 'review' && trainer?.phase === 'finished' && nextToReview !== undefined)
 	);
 
 	function startReview() {
 		if (!nextToReview) return;
 		library.selectedId = nextToReview.id;
-		session = { reviewing: true };
+		switchTo('review');
 	}
 
-	function studySelected() {
-		session = { reviewing: false };
+	function switchTo(mode: Mode) {
+		session = { mode };
 	}
 
 	function restart() {
-		if (opening) schedule.forget(opening);
-		studySelected();
+		if (session.mode === 'drill' && chapterId) deleteProgress(chapterId);
+		else if (opening) schedule.forget(opening);
+		switchTo(session.mode);
 	}
 
 	function advance() {
@@ -152,10 +170,10 @@
 				() => library.selectedId,
 				(id) => {
 					library.selectedId = id;
-					studySelected();
+					switchTo(session.mode === 'drill' ? 'drill' : 'study');
 				}
 			}
-			reviewing={session.reviewing}
+			reviewing={session.mode === 'review'}
 			updating={library.updating}
 			error={[library.error, schedule.error].filter(Boolean).join(' ')}
 			onreview={startReview}
@@ -179,11 +197,12 @@
 				{#key trainer}
 					<TrainingProgress
 						{trainer}
-						reviewing={session.reviewing ? library.selected?.name : undefined}
+						mode={session.mode}
+						name={library.selected?.name ?? ''}
 						daysUntilDue={schedule.daysUntilDue(opening)}
 						moreToReview={nextToReview !== undefined}
 						onadvance={advance}
-						onstop={studySelected}
+						onswitch={switchTo}
 						onrestart={restart}
 					/>
 				{/key}
@@ -203,6 +222,6 @@
 	bind:open={addingStudy}
 	onadd={(study: Study) => {
 		library.add(study);
-		studySelected();
+		switchTo(session.mode === 'drill' ? 'drill' : 'study');
 	}}
 />

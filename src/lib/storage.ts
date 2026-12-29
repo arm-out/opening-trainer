@@ -1,9 +1,12 @@
 import type { Study } from '#lib/repertoire.ts';
 import type { History, Review } from '#lib/schedule.ts';
+import type { Progress } from '#lib/training.ts';
 
 export const STUDIES_KEY = 'opening-trainer:studies';
 export const HISTORY_KEY = 'opening-trainer:reviews';
 const SELECTED_KEY = 'opening-trainer:selected';
+
+const progressKey = (chapterId: string) => `opening-trainer:progress:${chapterId}`;
 
 export function loadStudies(): Study[] {
 	try {
@@ -41,6 +44,32 @@ export function saveSelectedId(chapterId: string) {
 	}
 }
 
+/** Where the drill of a chapter was left. */
+export function loadProgress(chapterId: string): Progress | undefined {
+	try {
+		const saved: unknown = JSON.parse(localStorage.getItem(progressKey(chapterId)) ?? 'null');
+		return isProgress(saved) ? saved : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+export function saveProgress(chapterId: string, progress: Progress) {
+	try {
+		localStorage.setItem(progressKey(chapterId), JSON.stringify(progress));
+	} catch {
+		// Drills still work without storage, they just start over after a reload.
+	}
+}
+
+export function deleteProgress(chapterId: string) {
+	try {
+		localStorage.removeItem(progressKey(chapterId));
+	} catch {
+		// Storage is blocked, so there's nothing saved either.
+	}
+}
+
 export function loadHistory(): History {
 	try {
 		const saved: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '{}');
@@ -61,6 +90,24 @@ export function saveHistory(history: History): boolean {
 	} catch {
 		return false;
 	}
+}
+
+function isProgress(value: unknown): value is Progress {
+	return (
+		hasStrings(value, 'line') &&
+		'results' in value &&
+		typeof value.results === 'object' &&
+		value.results !== null &&
+		Object.values(value.results).every((result) => result === 'right' || result === 'wrong') &&
+		'ply' in value &&
+		Number.isInteger(value.ply) &&
+		'mistakes' in value &&
+		Number.isInteger(value.mistakes) &&
+		'failed' in value &&
+		typeof value.failed === 'boolean' &&
+		'reviewing' in value &&
+		typeof value.reviewing === 'boolean'
+	);
 }
 
 function isReviews(value: unknown): value is Review[] {

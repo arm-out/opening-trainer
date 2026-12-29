@@ -1,26 +1,32 @@
 <script lang="ts">
 	import { inDays } from '#lib/schedule.svelte.ts';
 	import type { Trainer } from '#lib/trainer.svelte.ts';
-	import type { LineResult } from '#lib/training.ts';
+	import type { LineResult, Mode } from '#lib/training.ts';
 
 	interface Props {
 		trainer: Trainer;
-		/** The name of the opening, if this is part of a review of every opening. */
-		reviewing: string | undefined;
+		mode: Mode;
+		/** The name of the opening. */
+		name: string;
 		moreToReview: boolean;
 		/** Days until this opening has moves due, or undefined if it hasn't been played. */
 		daysUntilDue: number | undefined;
 		onadvance: () => void;
-		onstop: () => void;
+		onswitch: (mode: Mode) => void;
 		onrestart: () => void;
 	}
 
-	let { trainer, reviewing, moreToReview, daysUntilDue, onadvance, onstop, onrestart }: Props =
+	let { trainer, mode, name, moreToReview, daysUntilDue, onadvance, onswitch, onrestart }: Props =
 		$props();
 
 	const results = $derived(trainer.results);
 	const right = $derived(results.filter((result) => result === 'right').length);
 	const wrong = $derived(results.filter((result) => result === 'wrong').length);
+
+	const started = $derived(mode === 'drill' ? right + wrong > 0 : daysUntilDue !== undefined);
+	const label = $derived(
+		{ study: 'Line', review: `Reviewing ${name}, line`, drill: 'Drilling line' }[mode]
+	);
 
 	let confirmingRestart = $state(false);
 
@@ -43,6 +49,12 @@
 	<button type="button" class={['text-white/70', buttonClass]} onclick={onadvance}>
 		<span class="pointer-coarse:hidden">Press Space or click for the {next}</span>
 		<span class="hidden pointer-coarse:inline">Tap for the {next}</span>
+	</button>
+{/snippet}
+
+{#snippet switchButton(to: Mode, text: string)}
+	<button type="button" class={['text-white/70', buttonClass]} onclick={() => onswitch(to)}>
+		{text}
 	</button>
 {/snippet}
 
@@ -70,7 +82,9 @@
 
 	<div class="flex min-h-5 flex-wrap items-center justify-between gap-x-3 tabular-nums">
 		{#if confirmingRestart}
-			<span>Forget this opening's reviews?</span>
+			<span>
+				{mode === 'drill' ? 'Restart this drill?' : "Forget this opening's reviews?"}
+			</span>
 			<span class="flex gap-3">
 				<button
 					type="button"
@@ -83,38 +97,51 @@
 					Restart
 				</button>
 			</span>
-		{:else if reviewing !== undefined && trainer.phase === 'finished'}
+		{:else if trainer.phase === 'finished' && mode === 'review'}
 			{#if moreToReview}
-				<span>{reviewing} reviewed</span>
+				<span>{name} reviewed</span>
 				{@render advanceButton()}
 			{:else}
 				<span>All reviews done for today</span>
-				<button type="button" class={['text-white/70', buttonClass]} onclick={onstop}>
-					Done
-				</button>
+				{@render switchButton('study', 'Done')}
 			{/if}
+		{:else if trainer.phase === 'finished' && mode === 'drill'}
+			<span>All {results.length} {results.length === 1 ? 'line' : 'lines'} right</span>
+			<span class="flex gap-3">
+				<button type="button" class={['text-white/70', buttonClass]} onclick={onrestart}>
+					Drill again
+				</button>
+				{@render switchButton('study', 'Back to reviews')}
+			</span>
 		{:else if trainer.phase === 'finished'}
 			<span>
 				Nothing left to play{#if daysUntilDue !== undefined}, next review {inDays(
 						daysUntilDue
 					)}{/if}
 			</span>
-			{@render restartButton()}
+			<span class="flex gap-3">
+				{@render restartButton()}
+				{@render switchButton('drill', 'Drill all lines')}
+			</span>
 		{:else}
 			<span class="flex gap-3">
 				<span>
-					{#if reviewing !== undefined}Reviewing {reviewing},{/if}
-					{reviewing === undefined ? 'Line' : 'line'}
+					{label}
 					{trainer.lineIndex + 1} of {results.length}{trainer.reviewing
 						? `, ${wrong} left to fix`
 						: ''}
 				</span>
-				{#if reviewing !== undefined}
-					<button type="button" class={['text-white/70', buttonClass]} onclick={onstop}>
-						Stop
-					</button>
-				{:else if daysUntilDue !== undefined}
-					{@render restartButton()}
+				{#if mode === 'review'}
+					{@render switchButton('study', 'Stop')}
+				{:else}
+					{#if started}
+						{@render restartButton()}
+					{/if}
+					{#if mode === 'drill'}
+						{@render switchButton('study', 'Back to reviews')}
+					{:else}
+						{@render switchButton('drill', 'Drill all lines')}
+					{/if}
 				{/if}
 			</span>
 			{#if trainer.phase === 'line-end'}
