@@ -1,7 +1,15 @@
 import type { Study } from '#lib/repertoire.ts';
 
 /** An import failure with a message that's safe to show to the user. */
-export class StudyImportError extends Error {}
+export class StudyImportError extends Error {
+	/** True when only this study is affected, rather than every request to Lichess. */
+	studyOnly: boolean;
+
+	constructor(message: string, options?: ErrorOptions & { studyOnly?: boolean }) {
+		super(message, options);
+		this.studyOnly = options?.studyOnly ?? false;
+	}
+}
 
 /**
  * Reads the study ID from a Lichess study link, a chapter link or a bare ID.
@@ -20,7 +28,10 @@ export async function fetchStudy(id: string, signal?: AbortSignal): Promise<Stud
 	let response: Response;
 	let pgn: string;
 	try {
-		response = await fetch(`https://lichess.org/api/study/${id}.pgn`, { signal });
+		response = await fetch(`https://lichess.org/api/study/${id}.pgn`, {
+			signal,
+			cache: 'no-store'
+		});
 		pgn = await response.text();
 	} catch (cause) {
 		throw new StudyImportError("Couldn't reach Lichess. Check your connection and try again.", {
@@ -32,14 +43,17 @@ export async function fetchStudy(id: string, signal?: AbortSignal): Promise<Stud
 		throw new StudyImportError('Lichess is limiting requests. Wait a minute and try again.');
 	}
 	if ([401, 403, 404].includes(response.status)) {
-		throw new StudyImportError('Study not found. Check the link, and that the study is public.');
+		throw new StudyImportError('Study not found. Check the link, and that the study is public.', {
+			studyOnly: true
+		});
 	}
 	if (!response.ok) {
 		throw new StudyImportError(`Lichess returned an error (${response.status}). Try again later.`);
 	}
 
 	const games = splitGames(pgn);
-	if (games.length === 0) throw new StudyImportError('This study has no chapters to add.');
+	if (games.length === 0)
+		throw new StudyImportError('This study has no chapters to add.', { studyOnly: true });
 
 	return {
 		id,

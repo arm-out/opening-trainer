@@ -1,0 +1,119 @@
+import { fetchStudy, StudyImportError } from '#lib/lichess.ts';
+import type { Study } from '#lib/repertoire.ts';
+import { loadStudies, saveStudies } from '#lib/storage.ts';
+
+/** The imported studies, kept in sync with local storage. */
+export class Library {
+	studies = $state.raw<Study[]>([]);
+	selectedId = $state<string>();
+	updating = $state(false);
+	error = $state('');
+
+	constructor() {
+		this.reload();
+	}
+
+	/** Reads the studies back from local storage. */
+	reload() {
+		this.studies = loadStudies();
+		this.#keepSelection();
+	}
+
+	/** Adds a study. If it's already in the library this replaces it, restoring deleted chapters. */
+	add(study: Study) {
+		this.error = '';
+		this.#put(study);
+		this.selectedId = study.chapters[0].id;
+	}
+
+	/** Deletes chapters by ID. A study goes too once none of its chapters are left. */
+	deleteChapters(ids: string[]) {
+		this.error = '';
+		this.#save(
+			this.studies
+				.map((study) => {
+					const deleted = study.chapters.filter(({ id }) => ids.includes(id));
+					if (deleted.length === 0) return study;
+					return withoutChapters(study, [
+						...(study.deletedIds ?? []),
+						...deleted.map(({ id }) => id)
+					]);
+				})
+				.filter(({ chapters }) => chapters.length > 0)
+		);
+		this.#keepSelection();
+	}
+
+	/** Refetches every study from Lichess. A study that fails to update keeps its saved version. */
+	async update() {
+		if (this.updating) return;
+		this.updating = true;
+		this.error = '';
+		const errors: string[] = [];
+
+		// One at a time, because Lichess asks API clients not to send parallel requests.
+		for (const { id, name } of this.studies) {
+			if (!this.#find(id)) continue;
+			try {
+				const fetched = await fetchStudy(id);
+				// Looked up after the download, since chapters may have been deleted in the meantime.
+				const current = this.#find(id);
+				if (!current) continue;
+				const study = withoutChapters(fetched, current.deletedIds ?? []);
+				if (study.chapters.length > 0) this.#put(study);
+				else this.#save(this.studies.filter((existing) => existing.id !== id));
+				this.#keepSelection(study.chapters[0]?.id);
+			} catch (cause) {
+				if (!(cause instanceof StudyImportError)) {
+					this.updating = false;
+					throw cause;
+				}
+				if (!cause.studyOnly) {
+					// Lichess is unreachable or refusing requests, so the rest would fail too.
+					errors.push(cause.message);
+					break;
+				}
+				errors.push(`“${name}” wasn't updated: it's no longer public or has no chapters.`);
+			}
+		}
+
+		// Keeps any storage error set while saving.
+		this.error = [this.error, ...errors].filter(Boolean).join(' ');
+		this.updating = false;
+	}
+
+	#put(study: Study) {
+		this.#save(
+			this.#find(study.id)
+				? this.studies.map((existing) => (existing.id === study.id ? study : existing))
+				: [...this.studies, study]
+		);
+	}
+
+	#find(id: string): Study | undefined {
+		return this.studies.find((study) => study.id === id);
+	}
+
+	#save(studies: Study[]) {
+		this.studies = studies;
+		if (!saveStudies(studies)) {
+			this.error = "Couldn't save to this browser's storage. Changes will be lost on reload.";
+		}
+	}
+
+	/** Selects another chapter if the selected one no longer exists. */
+	#keepSelection(fallbackId = this.studies[0]?.chapters[0].id) {
+		const exists = this.studies.some(({ chapters }) =>
+			chapters.some(({ id }) => id === this.selectedId)
+		);
+		if (!exists) this.selectedId = fallbackId;
+	}
+}
+
+function withoutChapters(study: Study, deletedIds: string[]): Study {
+	return {
+		...study,
+		chapters: study.chapters.filter(({ id }) => !deletedIds.includes(id)),
+		deletedIds
+	};
+}

@@ -10,4 +10,6 @@ export interface Study {
 	id: string;
 	name: string;
 	chapters: Repertoire[];
+	/** IDs of chapters the user deleted, so that updating doesn't bring them back. */
+	deletedIds?: string[];
 }

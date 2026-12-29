@@ -4,12 +4,45 @@
 	interface Props {
 		studies: Study[];
 		selectedId: string | undefined;
+		updating: boolean;
+		error: string;
 		onadd: () => void;
+		onupdate: () => void;
+		ondelete: (chapterIds: string[]) => void;
 	}
 
-	let { studies, selectedId = $bindable(), onadd }: Props = $props();
+	let {
+		studies,
+		selectedId = $bindable(),
+		updating,
+		error,
+		onadd,
+		onupdate,
+		ondelete
+	}: Props = $props();
 
 	let list = $state<HTMLElement>();
+	let deleteButton: HTMLButtonElement;
+	let deleting = $state(false);
+	let markedIds = $state<string[]>([]);
+
+	// One list across every study. The study name stays available for the tooltip.
+	const chapters = $derived(
+		studies.flatMap((study) => study.chapters.map((chapter) => ({ ...chapter, study: study.name })))
+	);
+	// An update can drop chapters that were marked, so only count the ones still listed.
+	const marked = $derived(chapters.filter(({ id }) => markedIds.includes(id)));
+
+	function stopDeleting() {
+		deleting = false;
+		markedIds = [];
+	}
+
+	function deleteMarked() {
+		ondelete(marked.map(({ id }) => id));
+		stopDeleting();
+		deleteButton.focus();
+	}
 
 	// A newly added study can land below the fold, so bring its selected chapter into view.
 	$effect(() => {
@@ -23,13 +56,63 @@
 	class="flex h-full min-h-48 flex-col border-[0.5px] border-white/25 text-white/70"
 >
 	<header class="flex items-center justify-between border-b-[0.5px] border-white/25 py-2 pr-2 pl-3">
-		<h2 id="repertoire-heading" class="text-sm">Repertoire</h2>
+		<h2 id="repertoire-heading" class="mr-auto text-sm">Repertoire</h2>
+		<button
+			type="button"
+			aria-label="Update from Lichess"
+			title="Update from Lichess"
+			aria-busy={updating}
+			disabled={updating || chapters.length === 0}
+			class="grid size-8 cursor-pointer place-items-center text-white/50 hover:text-white focus-visible:outline-1 focus-visible:outline-white/60 disabled:pointer-events-none disabled:not-aria-busy:opacity-40"
+			onclick={onupdate}
+		>
+			<svg
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="1.25"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				class={['size-4', updating && 'animate-spin']}
+				aria-hidden="true"
+			>
+				<path
+					d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"
+				/>
+			</svg>
+		</button>
+		<button
+			bind:this={deleteButton}
+			type="button"
+			aria-label="Delete repertoires"
+			title="Delete repertoires"
+			aria-pressed={deleting}
+			disabled={chapters.length === 0}
+			class="grid size-8 cursor-pointer place-items-center text-white/50 hover:text-white focus-visible:outline-1 focus-visible:outline-white/60 disabled:pointer-events-none disabled:opacity-40 aria-pressed:text-red-300"
+			onclick={() => (deleting ? stopDeleting() : (deleting = true))}
+		>
+			<svg
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="1.25"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				class="size-4"
+				aria-hidden="true"
+			>
+				<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" />
+			</svg>
+		</button>
 		<button
 			type="button"
 			aria-label="Add repertoire"
 			title="Add repertoire"
 			class="grid size-8 cursor-pointer place-items-center text-white/50 hover:text-white focus-visible:outline-1 focus-visible:outline-white/60"
-			onclick={onadd}
+			onclick={() => {
+				stopDeleting();
+				onadd();
+			}}
 		>
 			<svg
 				viewBox="0 0 24 24"
@@ -45,30 +128,66 @@
 		</button>
 	</header>
 
-	{#if studies.length === 0}
+	<p
+		role="alert"
+		class="border-b-[0.5px] border-white/25 px-3 py-2 text-xs text-red-300 empty:hidden"
+	>
+		{error}
+	</p>
+
+	{#if chapters.length === 0}
 		<p class="p-3 text-sm text-white/50">No repertoires yet.</p>
 	{:else}
-		<div bind:this={list} class="min-h-0 flex-1 overflow-y-auto pb-2">
-			{#each studies as study (study.id)}
-				<h3 class="truncate px-3 pt-3 pb-1 text-xs text-white/40" title={study.name}>
-					{study.name}
-				</h3>
-				<ul>
-					{#each study.chapters as chapter (chapter.id)}
-						<li>
-							<button
-								type="button"
-								aria-pressed={chapter.id === selectedId}
-								title={chapter.name}
-								class="block w-full cursor-pointer truncate px-3 py-2 text-left text-sm hover:text-white focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60 aria-pressed:bg-white/5 aria-pressed:text-white"
-								onclick={() => (selectedId = chapter.id)}
-							>
-								{chapter.name}
-							</button>
-						</li>
-					{/each}
-				</ul>
+		<ul bind:this={list} class="min-h-0 flex-1 overflow-y-auto">
+			{#each chapters as chapter (chapter.id)}
+				<li title={`${chapter.name} (${chapter.study})`}>
+					{#if deleting}
+						<label
+							class="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:text-white has-checked:bg-white/5 has-checked:text-red-300 has-focus-visible:outline-1 has-focus-visible:-outline-offset-1 has-focus-visible:outline-white/60"
+						>
+							<input
+								type="checkbox"
+								value={chapter.id}
+								bind:group={markedIds}
+								class="size-3.5 shrink-0 cursor-pointer appearance-none border-[0.5px] border-white/50 outline-none checked:border-red-300 checked:bg-red-300"
+							/>
+							<span class="truncate">{chapter.name}</span>
+						</label>
+					{:else}
+						<button
+							type="button"
+							aria-pressed={chapter.id === selectedId}
+							class="block w-full cursor-pointer truncate px-3 py-2 text-left text-sm hover:text-white focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60 aria-pressed:bg-white/5 aria-pressed:text-white"
+							onclick={() => (selectedId = chapter.id)}
+						>
+							{chapter.name}
+						</button>
+					{/if}
+				</li>
 			{/each}
-		</div>
+		</ul>
+
+		{#if deleting}
+			<!-- Sticky so it stays reachable on phones, where the list runs past the screen. -->
+			<footer
+				class="sticky bottom-0 flex items-center justify-end gap-2 border-t-[0.5px] border-white/25 bg-[#0a001d] p-2 text-sm"
+			>
+				<button
+					type="button"
+					class="cursor-pointer px-3 py-1.5 text-white/50 hover:text-white focus-visible:outline-1 focus-visible:outline-white/60"
+					onclick={stopDeleting}
+				>
+					Cancel
+				</button>
+				<button
+					type="button"
+					disabled={marked.length === 0}
+					class="cursor-pointer border-[0.5px] border-white/25 px-3 py-1.5 text-red-300 hover:border-red-300/60 focus-visible:outline-1 focus-visible:outline-white/60 disabled:pointer-events-none disabled:opacity-40"
+					onclick={deleteMarked}
+				>
+					Delete{marked.length > 0 ? ` (${marked.length})` : ''}
+				</button>
+			</footer>
+		{/if}
 	{/if}
 </section>
