@@ -1,5 +1,5 @@
 import { castlingSide, type Position } from 'chessops/chess';
-import { makeFen } from 'chessops/fen';
+import { INITIAL_FEN, makeFen } from 'chessops/fen';
 import {
 	type ChildNode,
 	type CommentShape,
@@ -24,6 +24,8 @@ export interface OpeningMove {
 	color: Color;
 	/** For example "4. b4!" or "3... Bc5". */
 	label: string;
+	/** The bare notation, for example "b4". */
+	san: string;
 	/** Castling is stored as the king taking its own rook, which is how chessops normalizes it. */
 	move: NormalMove;
 	/** The squares to show on the board, where castling is the king moving two squares. */
@@ -99,6 +101,24 @@ export function positionKey(position: Position): string {
 	return makeFen(position.toSetup(), { epd: true });
 }
 
+/** Writes moves like "1. e4 e5 2. Nf3", numbered from the position they start in. */
+export function toMoveText(start: Position, moves: OpeningMove[]): string {
+	return moves
+		.map(({ color, san }, index) => {
+			const { fullmoves } = moves[index - 1]?.after ?? start;
+			if (color === 'white') return `${fullmoves}. ${san}`;
+			return index === 0 ? `${fullmoves}... ${san}` : san;
+		})
+		.join(' ');
+}
+
+/** The moves as a PGN, which only needs headers if they don't start from the usual position. */
+export function toPgn(start: Position, moves: OpeningMove[]): string {
+	const fen = makeFen(start.toSetup());
+	const headers = fen === INITIAL_FEN ? '' : `[SetUp "1"]\n[FEN "${fen}"]\n\n`;
+	return headers + toMoveText(start, moves);
+}
+
 function findForks(lines: OpeningMove[][], start: Position, side: Color): Set<string> {
 	const moves = new Map<string, Set<string>>();
 	for (const line of lines) {
@@ -140,25 +160,27 @@ function findLines(
 
 function play(position: Position, move: NormalMove, data: PgnNodeData[]): OpeningMove {
 	const castling = castlingSide(position, move);
+	const san = makeSan(position, move);
 	const after = position.clone();
 	after.play(move);
 	return {
 		color: position.turn,
-		label: toLabel(position, move, data),
+		label: toLabel(position, san, data),
+		san,
 		move,
 		from: makeSquare(move.from),
 		to: makeSquare(castling ? kingCastlesTo(position.turn, castling) : move.to),
 		// Read from the notation because en passant captures onto an empty square.
-		capture: makeSan(position, move).includes('x'),
+		capture: san.includes('x'),
 		after,
 		note: toNote(data.flatMap(({ comments }) => comments ?? []))
 	};
 }
 
-function toLabel(position: Position, move: NormalMove, data: PgnNodeData[]): string {
+function toLabel(position: Position, san: string, data: PgnNodeData[]): string {
 	const dots = position.turn === 'white' ? '.' : '...';
 	const glyphs = new Set(data.flatMap(({ nags }) => nags ?? []).map((nag) => GLYPHS[nag] ?? ''));
-	return `${position.fullmoves}${dots} ${makeSan(position, move)}${[...glyphs].join('')}`;
+	return `${position.fullmoves}${dots} ${san}${[...glyphs].join('')}`;
 }
 
 function toNote(comments: string[] = []): Note {

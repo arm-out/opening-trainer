@@ -1,6 +1,7 @@
 import type { SquareName } from 'chessops/types';
 import { describe, expect, it } from 'vitest';
-import { type Opening, parseOpening } from '#lib/opening.ts';
+import { analysisUrl } from '#lib/lichess.ts';
+import { type Opening, parseOpening, toMoveText, toPgn } from '#lib/opening.ts';
 import {
 	attemptMove,
 	phaseOf,
@@ -115,6 +116,33 @@ describe('notes', () => {
 			['1. e4!', '1... e5', '2. Nf3 ±'],
 			['1. e4!', '1... e5', '2. f4?!']
 		]);
+	});
+});
+
+describe('analysing moves', () => {
+	it('writes plain moves from the usual starting position', () => {
+		const { start, lines } = opening('1. e4! { Best } e5 2. Nf3 Nc6 3. Bc4 Nf6 4. O-O $16 *');
+		expect(toPgn(start, lines[0])).toBe('1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. O-O');
+		expect(toPgn(start, lines[0].slice(0, 2))).toBe('1. e4 e5');
+		expect(toPgn(start, [])).toBe('');
+	});
+
+	it('includes a custom starting position, which can have Black to move', () => {
+		const fen = '4k3/8/8/8/8/8/4P3/4K3 b - - 0 7';
+		const { start, lines } = opening('7... Ke7 8. e4 Kd6 *', `${BLACK}\n[FEN "${fen}"]`);
+		expect(toMoveText(start, lines[0])).toBe('7... Ke7 8. e4 Kd6');
+
+		const reread = parseOpening(toPgn(start, lines[0]));
+		expect(reread && linesOf(reread)).toEqual(['e8e7 e2e4 e7d6']);
+	});
+
+	it('links to the last move on Lichess, from the side being trained', () => {
+		const white = opening('1. e4 e5 2. Nf3 *');
+		expect(analysisUrl(white, white.lines[0])).toBe(
+			'https://lichess.org/analysis/pgn/1.%20e4%20e5%202.%20Nf3?color=white#3'
+		);
+		const black = opening('7... Ke7 8. e4 *', `${BLACK}\n[FEN "4k3/8/8/8/8/8/4P3/4K3 b - - 0 7"]`);
+		expect(analysisUrl(black, black.lines[0])).toMatch(/\?color=black#15$/);
 	});
 });
 

@@ -1,3 +1,4 @@
+import { type Opening, type OpeningMove, toPgn } from '#lib/opening.ts';
 import type { Study } from '#lib/repertoire.ts';
 
 /** An import failure with a message that's safe to show to the user. */
@@ -79,4 +80,12 @@ export function splitGames(pgn: string): string[] {
 
 function header(pgn: string, name: string): string | undefined {
 	return pgn.match(new RegExp(`^\\[${name} "(.*)"\\]`, 'm'))?.[1].replace(/\\(["\\])/g, '$1');
+}
+
+/** Opens Lichess's analysis board after these moves, seen from the user's side. */
+export function analysisUrl({ start, side }: Opening, moves: OpeningMove[]): string {
+	const { fullmoves, turn } = moves.at(-1)?.after ?? start;
+	const ply = (fullmoves - 1) * 2 + (turn === 'black' ? 1 : 0);
+	const pgn = encodeURIComponent(toPgn(start, moves));
+	return `https://lichess.org/analysis/pgn/${pgn}?color=${side}#${ply}`;
 }

@@ -3,7 +3,14 @@ import { chessgroundDests } from 'chessops/compat';
 import { makeFen } from 'chessops/fen';
 import type { Color, SquareName } from 'chessops/types';
 import { makeSquare } from 'chessops/util';
-import { type Note, type Opening, type OpeningMove, positionKey } from '#lib/opening.ts';
+import { analysisUrl } from '#lib/lichess.ts';
+import {
+	type Note,
+	type Opening,
+	type OpeningMove,
+	positionKey,
+	toMoveText
+} from '#lib/opening.ts';
 import { playSound } from '#lib/sound.ts';
 import { loadProgress, saveProgress } from '#lib/storage.ts';
 import {
@@ -104,7 +111,7 @@ export class Trainer {
 	get view(): BoardView {
 		const ply = this.#shownPly;
 		const position = positionOf(this.#opening, { ...this.#training, ply });
-		const last = this.#line.slice(0, ply).at(-1);
+		const last = this.#shownMoves.at(-1);
 		const locked = this.browsing || this.#lineOver;
 		return {
 			fen: makeFen(position.toSetup()),
@@ -116,6 +123,15 @@ export class Trainer {
 			dests: !locked && this.phase === 'move' ? chessgroundDests(position) : undefined,
 			shapes: this.#shapes(last?.note ?? this.#opening.intro)
 		};
+	}
+
+	/** The moves that lead to the position on the board. */
+	get moveText() {
+		return toMoveText(this.#opening.start, this.#shownMoves);
+	}
+
+	get analysisUrl() {
+		return analysisUrl(this.#opening, this.#shownMoves);
 	}
 
 	/** The whole line's comments at its end, or just the ones about the current move as a hint. */
@@ -157,6 +173,10 @@ export class Trainer {
 
 	get #shownPly() {
 		return this.#browsedPly ?? this.#training.ply;
+	}
+
+	get #shownMoves() {
+		return this.#line.slice(0, this.#shownPly);
 	}
 
 	get #played() {
