@@ -55,5 +55,8 @@
 			"version": "^24.4.1",
 			"onFail": "download"
 		}
+	},
+	"dependencies": {
+		"@lichess-org/chessground": "^10.5.0"
 	}
 }
