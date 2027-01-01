@@ -2,6 +2,7 @@
 	import { Chessground } from '@lichess-org/chessground';
 	import type { Config } from '@lichess-org/chessground/config';
 	import type { SquareName } from 'chessops/types';
+	import { untrack } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import type { BoardView } from '#lib/trainer.svelte.ts';
 	import '@lichess-org/chessground/assets/chessground.base.css';
@@ -16,10 +17,9 @@
 	let { view, onmove }: Props = $props();
 
 	function toConfig(view: BoardView): Config {
-		const { fen, orientation, turn, check, lastMove, movable, dests, shapes } = view;
+		const { fen, turn, check, lastMove, movable, dests, shapes } = view;
 		return {
 			fen,
-			orientation,
 			turnColor: turn,
 			check,
 			lastMove,
@@ -29,12 +29,18 @@
 		};
 	}
 
+	const orientation = $derived(view.orientation);
+
+	// Makes a new board when the orientation changes. Turning an existing one can leave its old arrows
+	// behind, and ignoring clicks for good if it's locked at the time.
 	const board: Attachment<HTMLElement> = (element) => {
-		const ground = Chessground(element, { movable: { free: false } });
+		const ground = Chessground(element, {
+			orientation,
+			fen: untrack(() => view.fen),
+			movable: { free: false, events: { after: handleMove } }
+		});
 
 		function update() {
-			// Turning the board while it's locked would leave it ignoring clicks for good.
-			ground.set({ viewOnly: false });
 			ground.set(toConfig(view));
 			if (!view.movable) ground.cancelMove();
 			else if (view.dests) ground.playPremove();
@@ -45,7 +51,6 @@
 			update();
 		}
 
-		ground.set({ movable: { events: { after: handleMove } } });
 		$effect(update);
 		return () => ground.destroy();
 	};

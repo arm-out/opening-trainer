@@ -83,7 +83,10 @@ function header(pgn: string, name: string): string | undefined {
 }
 
 /** Opens Lichess's analysis board after these moves, seen from the user's side. */
-export function analysisUrl({ start, side }: Opening, moves: OpeningMove[]): string {
+export function analysisUrl(
+	{ start, side }: Pick<Opening, 'start' | 'side'>,
+	moves: OpeningMove[]
+): string {
 	const { fullmoves, turn } = moves.at(-1)?.after ?? start;
 	const ply = (fullmoves - 1) * 2 + (turn === 'black' ? 1 : 0);
 	const pgn = encodeURIComponent(toPgn(start, moves));

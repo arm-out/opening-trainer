@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SidebarTools from '#lib/components/SidebarTools.svelte';
 	import { parseOpening } from '#lib/opening.ts';
 	import type { Study } from '#lib/repertoire.ts';
 	import { inDays, schedule } from '#lib/schedule.svelte.ts';
@@ -7,9 +8,12 @@
 		studies: Study[];
 		selectedId: string | undefined;
 		reviewing: boolean;
+		exploring: boolean;
 		updating: boolean;
 		error: string;
 		onreview: () => void;
+		onexplore: () => void;
+		ongames: () => void;
 		onadd: () => void;
 		onupdate: () => void;
 		ondelete: (chapterIds: string[]) => void;
@@ -19,9 +23,12 @@
 		studies,
 		selectedId = $bindable(),
 		reviewing,
+		exploring,
 		updating,
 		error,
 		onreview,
+		onexplore,
+		ongames,
 		onadd,
 		onupdate,
 		ondelete
@@ -206,8 +213,8 @@
 							{:else}
 								<button
 									type="button"
-									aria-pressed={chapter.id === selectedId}
-									class="flex w-full cursor-pointer items-baseline gap-3 px-3 py-2 text-left text-sm hover:text-white focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60 aria-pressed:bg-white/5 aria-pressed:text-white"
+									aria-pressed={!exploring && chapter.id === selectedId}
+									class="flex w-full cursor-pointer scroll-mb-12 items-baseline gap-3 px-3 py-2 text-left text-sm hover:text-white focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60 aria-pressed:bg-white/5 aria-pressed:text-white"
 									onclick={() => (selectedId = chapter.id)}
 								>
 									<span class="flex-1 truncate">{chapter.name}</span>
@@ -256,6 +263,8 @@
 					Delete{marked.length > 0 ? ` (${marked.length})` : ''}
 				</button>
 			</footer>
+		{:else}
+			<SidebarTools {exploring} inGames={false} {onexplore} {ongames} />
 		{/if}
 	{/if}
 </section>

@@ -5,6 +5,7 @@ import type { Progress } from '#lib/training.ts';
 export const STUDIES_KEY = 'opening-trainer:studies';
 export const HISTORY_KEY = 'opening-trainer:reviews';
 const SELECTED_KEY = 'opening-trainer:selected';
+const USERNAME_KEY = 'opening-trainer:chess-com';
 
 const progressKey = (chapterId: string) => `opening-trainer:progress:${chapterId}`;
 
@@ -41,6 +42,23 @@ export function saveSelectedId(chapterId: string) {
 		localStorage.setItem(SELECTED_KEY, chapterId);
 	} catch {
 		// The first chapter is selected after a reload instead.
+	}
+}
+
+/** The Chess.com username that was last used. */
+export function loadUsername(): string {
+	try {
+		return localStorage.getItem(USERNAME_KEY) ?? '';
+	} catch {
+		return '';
+	}
+}
+
+export function saveUsername(username: string) {
+	try {
+		localStorage.setItem(USERNAME_KEY, username);
+	} catch {
+		// It has to be entered again after a reload.
 	}
 }
 

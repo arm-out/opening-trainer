@@ -1,12 +1,23 @@
 <script lang="ts">
+	import type { Game } from '#lib/chesscom.ts';
 	import AnnotationPanel from '#lib/components/AnnotationPanel.svelte';
 	import AddStudyDialog from '#lib/components/AddStudyDialog.svelte';
 	import Board from '#lib/components/Board.svelte';
+	import ExplorerMoves from '#lib/components/ExplorerMoves.svelte';
+	import ExplorerStatus from '#lib/components/ExplorerStatus.svelte';
+	import GamePicker from '#lib/components/GamePicker.svelte';
+	import GameStatus from '#lib/components/GameStatus.svelte';
 	import MoveNotation from '#lib/components/MoveNotation.svelte';
+	import PlayerDialog from '#lib/components/PlayerDialog.svelte';
+	import PrepVerdict from '#lib/components/PrepVerdict.svelte';
 	import RepertoirePicker from '#lib/components/RepertoirePicker.svelte';
 	import TrainingProgress from '#lib/components/TrainingProgress.svelte';
+	import { Explorer } from '#lib/explorer.svelte.ts';
+	import { mergeMoves, type MoveOption } from '#lib/explorer.ts';
+	import { GameWalk } from '#lib/game-walk.svelte.ts';
 	import { Library } from '#lib/library.svelte.ts';
 	import { parseOpening } from '#lib/opening.ts';
+	import { RecentGames } from '#lib/recent-games.svelte.ts';
 	import type { Study } from '#lib/repertoire.ts';
 	import { schedule } from '#lib/schedule.svelte.ts';
 	import {
@@ -19,12 +30,14 @@
 	} from '#lib/storage.ts';
 	import { type BoardView, Trainer } from '#lib/trainer.svelte.ts';
 	import type { Mode } from '#lib/training.ts';
+	import { Chess } from 'chessops/chess';
 	import { INITIAL_FEN } from 'chessops/fen';
 	import type { SquareName } from 'chessops/types';
 	import { untrack } from 'svelte';
 
 	const library = new Library();
 	let addingStudy = $state(false);
+	const recent = new RecentGames(walkThrough);
 
 	$effect(() => {
 		if (library.selectedId) saveSelectedId(library.selectedId);
@@ -34,11 +47,18 @@
 
 	const chapterId = $derived(library.selected?.id);
 
+	// Merged when it's first needed, and again if the studies change.
+	const moveTree = $derived(mergeMoves(library.studies.flatMap(({ chapters }) => chapters)));
+	// Takes the place of the trainer while it's set.
+	let detour = $state.raw<Explorer | GameWalk>();
+	const explorer = $derived(detour instanceof Explorer ? detour : undefined);
+	const walk = $derived(detour instanceof GameWalk ? detour : undefined);
+
 	// Setting this again starts over with what needs playing by then.
 	let session = $state.raw<{ mode: Mode }>({ mode: 'study' });
 	const trainer = $derived.by(() => {
 		const { mode } = session;
-		if (!opening || !chapterId) return undefined;
+		if (detour || !opening || !chapterId) return undefined;
 		// Grading a move changes the schedule, which shouldn't change the lines being played.
 		return untrack(() =>
 			mode === 'drill'
@@ -63,7 +83,8 @@
 			})
 	);
 	const waiting = $derived(
-		trainer?.phase === 'line-end' ||
+		(walk && !walk.atEnd) ||
+			trainer?.phase === 'line-end' ||
 			(session.mode === 'review' && trainer?.phase === 'finished' && nextToReview !== undefined)
 	);
 
@@ -73,7 +94,26 @@
 		switchTo('review');
 	}
 
+	/** Starts where the selected chapter does, which is almost always the usual position. */
+	function toggleExplorer() {
+		if (explorer && !recent.open) switchTo(session.mode);
+		else {
+			recent.close();
+			detour = new Explorer(() => moveTree, opening ?? { start: Chess.default(), side: 'white' });
+		}
+	}
+
+	/** Compares a game with the chapters for the side it was played from. */
+	function walkThrough(game: Game) {
+		const chapters = library.studies
+			.flatMap(({ chapters }) => chapters)
+			.filter(({ pgn }) => parseOpening(pgn)?.side === game.side);
+		detour = new GameWalk(game, mergeMoves(chapters));
+	}
+
 	function switchTo(mode: Mode) {
+		recent.close();
+		detour = undefined;
 		session = { mode };
 	}
 
@@ -84,7 +124,8 @@
 	}
 
 	function advance() {
-		if (trainer?.phase === 'finished') startReview();
+		if (walk) walk.browse(1);
+		else if (trainer?.phase === 'finished') startReview();
 		else trainer?.nextLine();
 	}
 
@@ -92,6 +133,8 @@
 		const newDay = schedule.refresh();
 		if (newDay && trainer?.phase === 'finished') session = { ...session };
 	}
+
+	const player = $derived(detour ?? trainer);
 
 	const emptyBoard: BoardView = {
 		fen: INITIAL_FEN,
@@ -101,19 +144,19 @@
 		shapes: []
 	};
 
-	const annotations = $derived(trainer?.annotations ?? []);
+	const annotations = $derived(player?.annotations ?? []);
 
 	function handleKeydown(event: KeyboardEvent) {
-		if (addingStudy) return;
+		if (addingStudy || recent.asking) return;
 		if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') browse(event);
 		else if (event.key === ' ' && !event.repeat) continueTraining(event);
 	}
 
 	function browse(event: KeyboardEvent) {
 		// With a modifier these are browser shortcuts, like Cmd+Left to go back a page.
-		if (!trainer || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+		if (!player || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
 		event.preventDefault();
-		trainer.browse(event.key === 'ArrowLeft' ? -1 : 1);
+		player.browse(event.key === 'ArrowLeft' ? -1 : 1);
 	}
 
 	function continueTraining(event: KeyboardEvent) {
@@ -164,36 +207,53 @@
 	<div
 		class="max-lg:order-last lg:mt-7 lg:h-(--board-size) lg:w-full lg:max-w-72 lg:justify-self-end"
 	>
-		<RepertoirePicker
-			studies={library.studies}
-			bind:selectedId={
-				() => library.selectedId,
-				(id) => {
-					library.selectedId = id;
-					switchTo(session.mode === 'drill' ? 'drill' : 'study');
+		{#if recent.open}
+			<GamePicker
+				{recent}
+				selected={walk?.game}
+				onselect={walkThrough}
+				onexplore={toggleExplorer}
+				onclose={() => switchTo(session.mode)}
+			/>
+		{:else}
+			<RepertoirePicker
+				studies={library.studies}
+				bind:selectedId={
+					() => library.selectedId,
+					(id) => {
+						library.selectedId = id;
+						switchTo(session.mode === 'drill' ? 'drill' : 'study');
+					}
 				}
-			}
-			reviewing={session.mode === 'review'}
-			updating={library.updating}
-			error={[library.error, schedule.error].filter(Boolean).join(' ')}
-			onreview={startReview}
-			onadd={() => (addingStudy = true)}
-			onupdate={() => library.update()}
-			ondelete={(ids: string[]) => library.deleteChapters(ids)}
-		/>
+				reviewing={session.mode === 'review' && !detour}
+				exploring={explorer !== undefined}
+				updating={library.updating}
+				error={[library.error, schedule.error].filter(Boolean).join(' ')}
+				onreview={startReview}
+				onexplore={toggleExplorer}
+				ongames={() => recent.show()}
+				onadd={() => (addingStudy = true)}
+				onupdate={() => library.update()}
+				ondelete={(ids: string[]) => library.deleteChapters(ids)}
+			/>
+		{/if}
 	</div>
 	<div>
 		<div class="mb-2 h-5">
-			{#if trainer?.moveText}
-				<MoveNotation moveText={trainer.moveText} analysisUrl={trainer.analysisUrl} />
+			{#if player?.moveText}
+				<MoveNotation moveText={player.moveText} analysisUrl={player.analysisUrl} />
 			{/if}
 		</div>
 		<Board
-			view={trainer?.view ?? emptyBoard}
-			onmove={(from: SquareName, to: SquareName) => trainer?.play(from, to)}
+			view={player?.view ?? emptyBoard}
+			onmove={(from: SquareName, to: SquareName) => (explorer ?? trainer)?.play(from, to)}
 		/>
 		<div class="mt-3 min-h-8.5">
-			{#if trainer && opening && opening.lines.length > 0}
+			{#if explorer}
+				<ExplorerStatus {explorer} ondone={() => switchTo(session.mode)} />
+			{:else if walk}
+				<GameStatus {walk} ondone={() => switchTo(session.mode)} />
+			{:else if trainer && opening && opening.lines.length > 0}
 				{#key trainer}
 					<TrainingProgress
 						{trainer}
@@ -211,12 +271,25 @@
 			{/if}
 		</div>
 	</div>
-	{#if annotations.length > 0}
-		<div class="lg:mt-7 lg:w-full lg:max-w-72">
-			<AnnotationPanel {annotations} />
+	{#if annotations.length > 0 || walk || (explorer && explorer.options.length > 0)}
+		<div class="flex flex-col gap-4 lg:mt-7 lg:max-h-(--board-size) lg:w-full lg:max-w-72">
+			{#if walk}
+				<PrepVerdict {walk} />
+			{/if}
+			{#if explorer && explorer.options.length > 0}
+				<ExplorerMoves
+					options={explorer.options}
+					onchoose={(option: MoveOption) => explorer?.choose(option)}
+				/>
+			{/if}
+			{#if annotations.length > 0}
+				<AnnotationPanel {annotations} />
+			{/if}
 		</div>
 	{/if}
 </main>
+
+<PlayerDialog {recent} />
 
 <AddStudyDialog
 	bind:open={addingStudy}
