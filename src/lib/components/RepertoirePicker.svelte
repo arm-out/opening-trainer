@@ -25,11 +25,10 @@
 		ondelete: (chapterIds: string[]) => void;
 	}
 
-	interface ReviewRow {
-		label: string;
-		/** Takes the place of the button during the review. */
-		left: string;
-		next: string;
+	interface Review {
+		name: string;
+		/** What there is to review, for one of them. */
+		noun: string;
 		due: number;
 		/** How many more there are on the days after. */
 		later?: number;
@@ -105,36 +104,30 @@
 	});
 </script>
 
-{#snippet reviewRow({
-	label,
-	left,
-	next,
-	due,
-	later = 0,
-	daysUntilDue,
-	active,
-	onstart
-}: ReviewRow)}
-	{#if due > 0 && !active}
+{#snippet review({ name, noun, due, later = 0, daysUntilDue, active, onstart }: Review)}
+	{#if daysUntilDue !== undefined}
+		{const title = $derived(
+			due > 0
+				? `${count(due, noun)} to review${later > 0 ? `, ${later} more on the days after` : ''}`
+				: `Next review ${inDays(daysUntilDue)}`
+		)}
 		<button
 			type="button"
-			class="flex cursor-pointer items-baseline justify-between gap-2 border-b-[0.5px] border-white/25 px-3 py-2 text-left text-sm text-amber-200 hover:bg-white/5 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60"
+			aria-pressed={active}
+			aria-disabled={due === 0 || active}
+			{title}
+			class="flex min-w-0 flex-1 cursor-pointer items-baseline justify-between gap-2 px-3 py-3 whitespace-nowrap hover:bg-white/5 hover:text-white focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60 aria-disabled:cursor-default aria-pressed:bg-white/5 aria-pressed:text-white"
 			onclick={() => {
+				if (due === 0 || active) return;
 				stopDeleting();
 				onstart();
 			}}
 		>
-			{label}
-			{#if later > 0}
-				<span class="text-xs text-white/40 tabular-nums" title="A few are added every day">
-					{later} more later
-				</span>
-			{/if}
+			{name}
+			<span class={['tabular-nums', due > 0 ? 'text-amber-200' : 'text-white/40']}>
+				{due > 0 ? due : inDays(daysUntilDue).replace('in ', '')}
+			</span>
 		</button>
-	{:else if daysUntilDue !== undefined}
-		<p class="border-b-[0.5px] border-white/25 px-3 py-2 text-sm text-white/50">
-			{due > 0 ? left : `${next} ${inDays(daysUntilDue)}`}
-		</p>
 	{/if}
 {/snippet}
 
@@ -222,25 +215,29 @@
 		{error}
 	</p>
 
-	{@render reviewRow({
-		label: `Review ${count(due, 'opening move')}`,
-		left: `${count(due, 'opening move')} left to review`,
-		next: 'Next opening review',
-		due,
-		daysUntilDue,
-		active: reviewing,
-		onstart: onreview
-	})}
-	{@render reviewRow({
-		label: `Review ${count(mistakes.due.length, 'mistake')}`,
-		left: `${count(mistakes.due.length, 'mistake')} left to review`,
-		next: 'Next mistake review',
-		due: mistakes.due.length,
-		later: mistakes.later,
-		daysUntilDue: mistakes.daysUntilDue,
-		active: reviewingMistakes,
-		onstart: onmistakes
-	})}
+	<div
+		role="group"
+		aria-label="Reviews"
+		class="flex shrink-0 divide-x-[0.5px] divide-white/25 border-b-[0.5px] border-white/25 text-xs not-has-[button]:hidden"
+	>
+		{@render review({
+			name: 'Openings',
+			noun: 'move',
+			due,
+			daysUntilDue,
+			active: reviewing,
+			onstart: onreview
+		})}
+		{@render review({
+			name: 'Mistakes',
+			noun: 'mistake',
+			due: mistakes.due.length,
+			later: mistakes.later,
+			daysUntilDue: mistakes.daysUntilDue,
+			active: reviewingMistakes,
+			onstart: onmistakes
+		})}
+	</div>
 
 	{#if chapters.length === 0}
 		<p class="p-3 text-sm text-white/50">No repertoires yet.</p>
