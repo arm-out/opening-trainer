@@ -3,22 +3,42 @@ import type { Digest } from '#lib/patterns.ts';
 import type { SavedReview } from '#lib/saved-reviews.svelte.ts';
 import type { Study } from '#lib/repertoire.ts';
 import type { History, Review } from '#lib/schedule.ts';
+import { type Changes, type Snapshot, SNAPSHOT_VERSION } from '#lib/sync-data.ts';
 import type { Progress } from '#lib/training.ts';
 
 export const STUDIES_KEY = 'opening-trainer:studies';
 export const HISTORY_KEY = 'opening-trainer:reviews';
 export const MISTAKES_KEY = 'opening-trainer:mistakes';
 const SELECTED_KEY = 'opening-trainer:selected';
-const USERNAME_KEY = 'opening-trainer:chess-com';
+export const USERNAME_KEY = 'opening-trainer:chess-com';
 const GAME_REVIEWS_KEY = 'opening-trainer:game-reviews';
-const DIGESTS_KEY = 'opening-trainer:game-digests';
+export const DIGESTS_KEY = 'opening-trainer:game-digests';
+const CHANGES_KEY = 'opening-trainer:changes';
+export const SYNC_KEY = 'opening-trainer:sync';
 
 const progressKey = (chapterId: string) => `opening-trainer:progress:${chapterId}`;
 
+/** Called when something was saved that's the same on all devices. */
+let onchange: (() => void) | undefined;
+
+export function watchChanges(callback: (() => void) | undefined) {
+	onchange = callback;
+}
+
+/** Returns false if the browser refused to save, for example because storage is full. */
+function saveShared(key: string, value: unknown): boolean {
+	try {
+		localStorage.setItem(key, JSON.stringify(value));
+	} catch {
+		return false;
+	}
+	onchange?.();
+	return true;
+}
+
 export function loadStudies(): Study[] {
 	try {
-		const saved: unknown = JSON.parse(localStorage.getItem(STUDIES_KEY) ?? '[]');
-		return Array.isArray(saved) ? saved.filter(isStudy) : [];
+		return toStudies(JSON.parse(localStorage.getItem(STUDIES_KEY) ?? '[]'));
 	} catch {
 		// Storage is blocked or its contents are corrupt.
 		return [];
@@ -27,12 +47,7 @@ export function loadStudies(): Study[] {
 
 /** Returns false if the browser refused to save, for example because storage is full. */
 export function saveStudies(studies: Study[]): boolean {
-	try {
-		localStorage.setItem(STUDIES_KEY, JSON.stringify(studies));
-		return true;
-	} catch {
-		return false;
-	}
+	return saveShared(STUDIES_KEY, studies);
 }
 
 export function loadSelectedId(): string | undefined {
@@ -66,6 +81,7 @@ export function saveUsername(username: string) {
 	} catch {
 		// It has to be entered again after a reload.
 	}
+	saveChanges({ ...loadChanges(), playerChangedAt: Date.now() });
 }
 
 /** The reviews of games by their URL. Returns nothing if they were made in another way. */
@@ -90,34 +106,21 @@ export function saveGameReviews(version: string, reviews: Record<string, SavedRe
 /** What's left of every reviewed game, by its URL. */
 export function loadDigests(): Record<string, Digest> {
 	try {
-		const saved: unknown = JSON.parse(localStorage.getItem(DIGESTS_KEY) ?? '{}');
-		if (typeof saved !== 'object' || saved === null) return {};
-		return Object.fromEntries(
-			Object.entries(saved).filter((entry): entry is [string, Digest] => isDigest(entry[1]))
-		);
+		return toDigests(JSON.parse(localStorage.getItem(DIGESTS_KEY) ?? '{}'));
 	} catch {
 		return {};
 	}
 }
 
 export function saveDigests(digests: Record<string, Digest>) {
-	try {
-		localStorage.setItem(DIGESTS_KEY, JSON.stringify(digests));
-	} catch {
-		// The patterns are only there until the page is closed.
-	}
+	// If it fails, the patterns are only there until the page is closed.
+	saveShared(DIGESTS_KEY, digests);
 }
 
 /** The user's mistakes with their reviews, by the URL of the game. */
 export function loadMistakes(): Record<string, GameMistakes> {
 	try {
-		const saved: unknown = JSON.parse(localStorage.getItem(MISTAKES_KEY) ?? '{}');
-		if (typeof saved !== 'object' || saved === null) return {};
-		return Object.fromEntries(
-			Object.entries(saved).filter((entry): entry is [string, GameMistakes] =>
-				isGameMistakes(entry[1])
-			)
-		);
+		return toMistakes(JSON.parse(localStorage.getItem(MISTAKES_KEY) ?? '{}'));
 	} catch {
 		return {};
 	}
@@ -125,12 +128,7 @@ export function loadMistakes(): Record<string, GameMistakes> {
 
 /** Returns false if the browser refused to save. */
 export function saveMistakes(mistakes: Record<string, GameMistakes>): boolean {
-	try {
-		localStorage.setItem(MISTAKES_KEY, JSON.stringify(mistakes));
-		return true;
-	} catch {
-		return false;
-	}
+	return saveShared(MISTAKES_KEY, mistakes);
 }
 
 /** Where the drill of a chapter was left. */
@@ -161,11 +159,7 @@ export function deleteProgress(chapterId: string) {
 
 export function loadHistory(): History {
 	try {
-		const saved: unknown = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '{}');
-		if (typeof saved !== 'object' || saved === null) return {};
-		return Object.fromEntries(
-			Object.entries(saved).filter((entry): entry is [string, Review[]] => isReviews(entry[1]))
-		);
+		return toHistory(JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '{}'));
 	} catch {
 		return {};
 	}
@@ -173,12 +167,125 @@ export function loadHistory(): History {
 
 /** Returns false if the browser refused to save. */
 export function saveHistory(history: History): boolean {
+	return saveShared(HISTORY_KEY, history);
+}
+
+export function loadChanges(): Changes {
 	try {
-		localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
-		return true;
+		return toChanges(JSON.parse(localStorage.getItem(CHANGES_KEY) ?? 'null'));
+	} catch {
+		return toChanges(null);
+	}
+}
+
+function saveChanges(changes: Changes): boolean {
+	return saveShared(CHANGES_KEY, changes);
+}
+
+const now = (keys: string[]) => Object.fromEntries(keys.map((key) => [key, Date.now()]));
+
+/** Remembers what's gone, so that other devices don't bring it back. */
+export function markDeleted({
+	studies = [],
+	moves = []
+}: {
+	studies?: string[];
+	moves?: string[];
+}) {
+	if (studies.length === 0 && moves.length === 0) return;
+	const changes = loadChanges();
+	saveChanges({
+		...changes,
+		deletedStudies: { ...changes.deletedStudies, ...now(studies) },
+		forgotten: { ...changes.forgotten, ...now(moves) }
+	});
+}
+
+/** The secret that the user's devices share, if they're linked. */
+export function loadSyncCode(): string {
+	try {
+		return localStorage.getItem(SYNC_KEY) ?? '';
+	} catch {
+		return '';
+	}
+}
+
+export function saveSyncCode(code: string) {
+	try {
+		if (code) localStorage.setItem(SYNC_KEY, code);
+		else localStorage.removeItem(SYNC_KEY);
+	} catch {
+		// The device has to be linked again after a reload.
+	}
+}
+
+export const loadSnapshot = (): Snapshot => ({
+	version: SNAPSHOT_VERSION,
+	studies: loadStudies(),
+	history: loadHistory(),
+	mistakes: loadMistakes(),
+	digests: loadDigests(),
+	player: loadUsername(),
+	...loadChanges()
+});
+
+/** Returns false if there wasn't enough room for everything. */
+export function saveSnapshot(snapshot: Snapshot): boolean {
+	const { studies, history, mistakes, digests, player } = snapshot;
+	const { deletedStudies, forgotten, playerChangedAt } = snapshot;
+	try {
+		localStorage.setItem(USERNAME_KEY, player);
 	} catch {
 		return false;
 	}
+	return [
+		saveStudies(studies),
+		saveHistory(history),
+		saveMistakes(mistakes),
+		saveShared(DIGESTS_KEY, digests),
+		saveChanges({ deletedStudies, forgotten, playerChangedAt })
+	].every(Boolean);
+}
+
+/** Reads a snapshot from another device. Returns nothing if that has a newer version of the app. */
+export function toSnapshot(value: unknown): Snapshot | undefined {
+	if (!isRecord(value) || value.version !== SNAPSHOT_VERSION) return undefined;
+	return {
+		version: SNAPSHOT_VERSION,
+		studies: toStudies(value.studies),
+		history: toHistory(value.history),
+		mistakes: toMistakes(value.mistakes),
+		digests: toDigests(value.digests),
+		player: typeof value.player === 'string' ? value.player : '',
+		...toChanges(value)
+	};
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Keeps the values that are valid. */
+function toRecord<T>(value: unknown, isValid: (value: unknown) => value is T): Record<string, T> {
+	if (!isRecord(value)) return {};
+	return Object.fromEntries(
+		Object.entries(value).filter((entry): entry is [string, T] => isValid(entry[1]))
+	);
+}
+
+const toStudies = (value: unknown) => (Array.isArray(value) ? value.filter(isStudy) : []);
+const toHistory = (value: unknown) => toRecord(value, isReviews);
+const toMistakes = (value: unknown) => toRecord(value, isGameMistakes);
+const toDigests = (value: unknown) => toRecord(value, isDigest);
+
+const isTime = (value: unknown): value is number => Number.isInteger(value);
+
+function toChanges(value: unknown): Changes {
+	const { deletedStudies, forgotten, playerChangedAt } = isRecord(value) ? value : {};
+	return {
+		deletedStudies: toRecord(deletedStudies, isTime),
+		forgotten: toRecord(forgotten, isTime),
+		playerChangedAt: isTime(playerChangedAt) ? playerChangedAt : 0
+	};
 }
 
 function isProgress(value: unknown): value is Progress {

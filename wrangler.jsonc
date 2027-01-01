@@ -4,5 +4,6 @@
 	"compatibility_date": "2026-12-01",
 	"compatibility_flags": ["nodejs_als"],
 	"main": ".svelte-kit/cloudflare/_worker.js",
-	"assets": { "binding": "ASSETS", "directory": ".svelte-kit/cloudflare" }
+	"assets": { "binding": "ASSETS", "directory": ".svelte-kit/cloudflare" },
+	"kv_namespaces": [{ "binding": "SYNC", "id": "40d09751a5ec4947aa99e17751b66c75" }]
 }

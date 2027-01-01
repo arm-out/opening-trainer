@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { afterNavigate, replaceState } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import type { Game } from '#lib/chesscom.ts';
 	import AnnotationPanel from '#lib/components/AnnotationPanel.svelte';
 	import AddStudyDialog from '#lib/components/AddStudyDialog.svelte';
@@ -23,7 +25,9 @@
 	import RepertoirePicker from '#lib/components/RepertoirePicker.svelte';
 	import RetryPanel from '#lib/components/RetryPanel.svelte';
 	import ReviewSummary from '#lib/components/ReviewSummary.svelte';
+	import SyncDialog from '#lib/components/SyncDialog.svelte';
 	import TrainingProgress from '#lib/components/TrainingProgress.svelte';
+	import { digests } from '#lib/digests.svelte.ts';
 	import { Explorer } from '#lib/explorer.svelte.ts';
 	import { mergeMoves, type MoveOption } from '#lib/explorer.ts';
 	import { GameReview } from '#lib/game-review.svelte.ts';
@@ -42,13 +46,18 @@
 	import { schedule } from '#lib/schedule.svelte.ts';
 	import {
 		deleteProgress,
+		DIGESTS_KEY,
 		HISTORY_KEY,
 		loadProgress,
 		MISTAKES_KEY,
 		saveProgress,
 		saveSelectedId,
-		STUDIES_KEY
+		STUDIES_KEY,
+		SYNC_KEY,
+		USERNAME_KEY
 	} from '#lib/storage.ts';
+	import { Sync } from '#lib/sync.svelte.ts';
+	import { parseCode } from '#lib/sync-code.ts';
 	import { type BoardView, Trainer } from '#lib/trainer.svelte.ts';
 	import type { Mode } from '#lib/training.ts';
 	import { Chess } from 'chessops/chess';
@@ -60,6 +69,10 @@
 	let addingStudy = $state(false);
 	const recent = new RecentGames(openPatterns);
 	const finder = new GapFinder();
+	const sync = new Sync(reload);
+	let showsSync = $state(false);
+	let invite = $state('');
+	$effect(() => untrack(() => sync.watch()));
 	// Starts only once, whatever it looks at.
 	$effect(() => untrack(() => recent.watch(() => !finder.loading)));
 	const patterns = new PatternView(
@@ -156,6 +169,28 @@
 			trainer?.phase === 'line-end' ||
 			(session.mode === 'review' && trainer?.phase === 'finished' && nextToReview !== undefined)
 	);
+
+	/** Shows what another tab or device changed. */
+	function reload() {
+		library.reload();
+		schedule.reload();
+		mistakes.reload();
+		digests.reload();
+		recent.reload();
+		// What was already reviewed elsewhere doesn't need playing again.
+		if (trainer && !trainer.touched && session.mode !== 'drill') session = { ...session };
+	}
+
+	/** Opens the link from another device. */
+	function acceptInvite() {
+		const code = parseCode(location.hash);
+		if (!code) return;
+		invite = code;
+		showsSync = true;
+		// The code shouldn't stay in the address bar or the history.
+		void replaceState(resolve('/'), {});
+	}
+	afterNavigate(acceptInvite);
 
 	function startReview() {
 		if (!nextToReview) return;
@@ -255,7 +290,7 @@
 	const annotations = $derived(player?.annotations ?? []);
 
 	function handleKeydown(event: KeyboardEvent) {
-		if (addingStudy || recent.asking) return;
+		if (addingStudy || showsSync || recent.asking) return;
 		if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') browse(event);
 		else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') jump(event);
 		else if (event.key === ' ' && !event.repeat) continueTraining(event);
@@ -310,8 +345,12 @@
 		if (key === STUDIES_KEY || key === null) library.reload();
 		if (key === HISTORY_KEY || key === null) schedule.reload();
 		if (key === MISTAKES_KEY || key === null) mistakes.reload();
+		if (key === DIGESTS_KEY || key === null) digests.reload();
+		if (key === USERNAME_KEY || key === null) recent.reload();
+		if (key === SYNC_KEY || key === null) sync.reload();
 	}}
 	onfocus={handleFocus}
+	onhashchange={acceptInvite}
 />
 
 <svelte:head>
@@ -365,6 +404,7 @@
 				reviewingMistakes={mistakeReview !== undefined}
 				exploring={explorer !== undefined}
 				updating={library.updating}
+				syncing={sync.error ? 'failed' : sync.code ? 'on' : 'off'}
 				error={[library.error, schedule.error, mistakes.error].filter(Boolean).join(' ')}
 				onreview={startReview}
 				onmistakes={reviewMistakes}
@@ -373,6 +413,10 @@
 				ongaps={showGaps}
 				onadd={() => (addingStudy = true)}
 				onupdate={() => library.update()}
+				onsync={() => {
+					invite = '';
+					showsSync = true;
+				}}
 				ondelete={(ids: string[]) => library.deleteChapters(ids)}
 			/>
 		{/if}
@@ -479,6 +523,8 @@
 </main>
 
 <PlayerDialog {recent} />
+
+<SyncDialog bind:open={showsSync} {sync} {invite} />
 
 <AddStudyDialog
 	bind:open={addingStudy}

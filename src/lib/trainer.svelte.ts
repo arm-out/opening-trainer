@@ -58,6 +58,8 @@ interface Options {
 
 /** Plays through the lines of an opening and schedules the moves for review. */
 export class Trainer {
+	/** Whether the user has played anything yet. */
+	touched = false;
 	readonly #opening: Opening;
 	readonly #onprogress: Options['onprogress'];
 	#training: Training;
@@ -159,6 +161,7 @@ export class Trainer {
 	}
 
 	play(from: SquareName, to: SquareName) {
+		this.touched = true;
 		const training = attemptMove(this.#opening, this.#training, from, to);
 		const { lineIndex, ply, mistakes } = this.#training;
 		if (training !== this.#training && mistakes === 0) {

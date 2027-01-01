@@ -2,6 +2,7 @@ import type { Opening } from '#lib/opening.ts';
 import {
 	addMiss,
 	addReview,
+	cardKeys,
 	dayOf,
 	dueDay,
 	dueDaysOf,
@@ -9,7 +10,7 @@ import {
 	type History,
 	linesToStudy
 } from '#lib/schedule.ts';
-import { loadHistory, saveHistory } from '#lib/storage.ts';
+import { loadHistory, markDeleted, saveHistory } from '#lib/storage.ts';
 
 /** When each move is due for review, kept in sync with local storage. */
 class Schedule {
@@ -55,6 +56,11 @@ class Schedule {
 	}
 
 	forget(opening: Opening) {
+		markDeleted({
+			moves: cardKeys(opening)
+				.flat()
+				.filter((key) => key !== undefined)
+		});
 		this.#save(forget(this.#history, opening));
 	}
 

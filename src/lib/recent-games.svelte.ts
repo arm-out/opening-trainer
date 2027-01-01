@@ -43,6 +43,17 @@ export class RecentGames {
 		return this.#username;
 	}
 
+	/** Reads the username back from local storage. */
+	reload() {
+		const username = loadUsername();
+		if (username === this.#username) return;
+		this.cancel();
+		this.#username = username;
+		this.#games = [];
+		this.#updatedAt = 0;
+		if (username) void this.refresh();
+	}
+
 	get loading() {
 		return this.#request !== undefined && !this.#quiet;
 	}

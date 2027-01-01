@@ -1,16 +1,18 @@
 import type { Game } from '#lib/chesscom.ts';
 import type { Evaluation } from '#lib/engine.ts';
 import { countPaces } from '#lib/pace.ts';
-import { type Digest, findMoments } from '#lib/patterns.ts';
+import { type Digest, findMoments, MAX_DIGESTS } from '#lib/patterns.ts';
 import { accuracyOf, type Verdict } from '#lib/review.ts';
 import { loadDigests, saveDigests } from '#lib/storage.ts';
-
-/** Each takes a few hundred bytes. */
-const MAX_DIGESTS = 1000;
 
 /** Keeps what's left of reviewed games, which outlasts the reviews themselves. */
 class Digests {
 	#digests = $state.raw(loadDigests());
+
+	/** Reads them back from local storage. */
+	reload() {
+		this.#digests = loadDigests();
+	}
 
 	has(url: string) {
 		return url in this.#digests;

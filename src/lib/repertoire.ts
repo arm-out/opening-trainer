@@ -12,4 +12,7 @@ export interface Study {
 	chapters: Repertoire[];
 	/** IDs of chapters the user deleted, so that updating doesn't bring them back. */
 	deletedIds?: string[];
+	/** When the user last added it, and when it last changed, in milliseconds. */
+	addedAt?: number;
+	savedAt?: number;
 }

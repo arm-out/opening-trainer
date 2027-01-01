@@ -14,6 +14,7 @@
 		reviewingMistakes: boolean;
 		exploring: boolean;
 		updating: boolean;
+		syncing: 'off' | 'on' | 'failed';
 		error: string;
 		onreview: () => void;
 		onmistakes: () => void;
@@ -22,6 +23,7 @@
 		ongaps: () => void;
 		onadd: () => void;
 		onupdate: () => void;
+		onsync: () => void;
 		ondelete: (chapterIds: string[]) => void;
 	}
 
@@ -45,6 +47,7 @@
 		reviewingMistakes,
 		exploring,
 		updating,
+		syncing,
 		error,
 		onreview,
 		onmistakes,
@@ -53,6 +56,7 @@
 		ongaps,
 		onadd,
 		onupdate,
+		onsync,
 		ondelete
 	}: Props = $props();
 
@@ -80,6 +84,10 @@
 	const openings = $derived(chapters.flatMap(({ opening }) => opening ?? []));
 	const due = $derived(schedule.dueCount(...openings));
 	const daysUntilDue = $derived(schedule.daysUntilDue(...openings));
+
+	const syncTitle = $derived(
+		{ off: 'Sync devices', on: 'Sync devices (on)', failed: "Sync devices (didn't work)" }[syncing]
+	);
 
 	const count = (amount: number, noun: string) => `${amount} ${noun}${amount === 1 ? '' : 's'}`;
 
@@ -137,6 +145,32 @@
 >
 	<header class="flex items-center justify-between border-b-[0.5px] border-white/25 py-2 pr-2 pl-3">
 		<h2 id="repertoire-heading" class="mr-auto text-sm">Repertoire</h2>
+		<button
+			type="button"
+			aria-label={syncTitle}
+			title={syncTitle}
+			class={[
+				'grid size-8 cursor-pointer place-items-center hover:text-white focus-visible:outline-1 focus-visible:outline-white/60',
+				syncing === 'failed' ? 'text-red-300' : 'text-white/50'
+			]}
+			onclick={onsync}
+		>
+			<svg
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="1.25"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				class="size-4.5"
+				aria-hidden="true"
+			>
+				<path d="M7 19a5 5 0 0 1-.7-9.95 6 6 0 0 1 11.6 1.5A4.25 4.25 0 0 1 17.5 19Z" />
+				{#if syncing === 'on'}
+					<path d="m9.25 13.75 2 2 3.5-3.75" />
+				{/if}
+			</svg>
+		</button>
 		<button
 			type="button"
 			aria-label="Update from Lichess"

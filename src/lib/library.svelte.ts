@@ -1,6 +1,12 @@
 import { fetchStudy, StudyImportError } from '#lib/lichess.ts';
 import type { Repertoire, Study } from '#lib/repertoire.ts';
-import { deleteProgress, loadSelectedId, loadStudies, saveStudies } from '#lib/storage.ts';
+import {
+	deleteProgress,
+	loadSelectedId,
+	loadStudies,
+	markDeleted,
+	saveStudies
+} from '#lib/storage.ts';
 
 /** The imported studies, kept in sync with local storage. */
 export class Library {
@@ -28,7 +34,7 @@ export class Library {
 	/** Adds a study. If it's already in the library this replaces it, restoring deleted chapters. */
 	add(study: Study) {
 		this.error = '';
-		this.#put(study);
+		this.#put({ ...study, addedAt: Date.now() });
 		this.selectedId = study.chapters[0].id;
 	}
 
@@ -40,10 +46,8 @@ export class Library {
 				.map((study) => {
 					const deleted = study.chapters.filter(({ id }) => ids.includes(id));
 					if (deleted.length === 0) return study;
-					return withoutChapters(study, [
-						...(study.deletedIds ?? []),
-						...deleted.map(({ id }) => id)
-					]);
+					const deletedIds = [...(study.deletedIds ?? []), ...deleted.map(({ id }) => id)];
+					return { ...withoutChapters(study, deletedIds), savedAt: Date.now() };
 				})
 				.filter(({ chapters }) => chapters.length > 0)
 		);
@@ -65,7 +69,8 @@ export class Library {
 				// Looked up after the download, since chapters may have been deleted in the meantime.
 				const current = this.#find(id);
 				if (!current) continue;
-				const study = withoutChapters(fetched, current.deletedIds ?? []);
+				const { deletedIds = [], addedAt } = current;
+				const study = { ...withoutChapters(fetched, deletedIds), addedAt };
 				if (study.chapters.length > 0) this.#put(study);
 				else this.#save(this.studies.filter((existing) => existing.id !== id));
 				this.#keepSelection(study.chapters[0]?.id);
@@ -88,7 +93,8 @@ export class Library {
 		this.updating = false;
 	}
 
-	#put(study: Study) {
+	#put(added: Study) {
+		const study = { ...added, savedAt: Date.now() };
 		this.#save(
 			this.#find(study.id)
 				? this.studies.map((existing) => (existing.id === study.id ? study : existing))
@@ -103,6 +109,8 @@ export class Library {
 	#save(studies: Study[]) {
 		const kept = chapterIds(studies);
 		for (const id of chapterIds(this.studies)) if (!kept.includes(id)) deleteProgress(id);
+		const gone = this.studies.filter(({ id }) => !studies.some((study) => study.id === id));
+		markDeleted({ studies: gone.map(({ id }) => id) });
 		this.studies = studies;
 		if (!saveStudies(studies)) {
 			this.error = "Couldn't save to this browser's storage. Changes will be lost on reload.";

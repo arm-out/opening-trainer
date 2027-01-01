@@ -3,6 +3,7 @@ import {
 	findCards,
 	type FoundCard,
 	type GameMistakes,
+	MAX_MISTAKE_GAMES,
 	type MistakeCard,
 	pickCards
 } from '#lib/mistakes.ts';
@@ -11,9 +12,6 @@ import type { ReviewEvaluation } from '#lib/saved-reviews.svelte.ts';
 import { schedule } from '#lib/schedule.svelte.ts';
 import { addReview } from '#lib/schedule.ts';
 import { loadMistakes, saveMistakes } from '#lib/storage.ts';
-
-/** How many games to keep the mistakes of. Each mistake takes about a kilobyte. */
-const MAX_GAMES = 300;
 
 type CardId = Pick<FoundCard, 'url' | 'ply'>;
 
@@ -43,43 +41,54 @@ class Mistakes {
 	/** Takes the mistakes from a game. The ones that were there already keep their reviews. */
 	save(game: Game, evaluations: ReviewEvaluation[], verdicts: (Verdict | undefined)[]) {
 		const { url, player, speed, side, opponent, result, endedAt } = game;
-		const earlier = this.#games[url]?.cards ?? [];
-		const cards = findCards(game, evaluations, verdicts).map((card) => ({
-			...card,
-			reviews: earlier.find(({ ply }) => ply === card.ply)?.reviews ?? []
-		}));
+		const { cards: earlier = [], dropped: gone = [] } = this.#games[url] ?? {};
+		const cards = findCards(game, evaluations, verdicts)
+			.filter(({ ply }) => !gone.includes(ply))
+			.map((card) => ({
+				...card,
+				reviews: earlier.find(({ ply }) => ply === card.ply)?.reviews ?? []
+			}));
+		const missing = earlier.filter(({ ply }) => !cards.some((card) => card.ply === ply));
+		const dropped = [...gone, ...missing.map(({ ply }) => ply)];
 		const others = Object.entries(this.#games)
 			.filter(([other]) => other !== url)
 			.sort(([, a], [, b]) => a.endedAt - b.endedAt);
 		this.#save(
 			Object.fromEntries([
-				...others.slice(1 - MAX_GAMES),
-				[url, { player, speed, side, opponent, result, endedAt: endedAt.getTime(), cards }]
+				...others.slice(1 - MAX_MISTAKE_GAMES),
+				[url, { player, speed, side, opponent, result, endedAt: endedAt.getTime(), cards, dropped }]
 			])
 		);
 	}
 
 	/** Replaces the evaluations with ones from a longer search. */
 	recheck(id: CardId, evaluations: ReviewEvaluation[]) {
-		this.#change(id, (card) => [{ ...card, evaluations }]);
+		this.#change(id, (card) => ({ ...card, evaluations }));
 	}
 
-	remove(id: CardId) {
-		this.#change(id, () => []);
+	/** Removes a move that turned out fine. */
+	remove({ url, ply }: CardId) {
+		const game = this.#games[url];
+		if (!game) return;
+		const cards = game.cards.filter((card) => card.ply !== ply);
+		this.#save({
+			...this.#games,
+			[url]: { ...game, cards, dropped: [...(game.dropped ?? []), ply] }
+		});
 	}
 
 	grade(id: CardId, right: boolean) {
 		schedule.refresh();
 		this.#change(id, (card) => {
 			const { reviews } = addReview({ reviews: card.reviews }, 'reviews', schedule.today, right);
-			return [{ ...card, reviews }];
+			return { ...card, reviews };
 		});
 	}
 
-	#change({ url, ply }: CardId, change: (card: MistakeCard) => MistakeCard[]) {
+	#change({ url, ply }: CardId, change: (card: MistakeCard) => MistakeCard) {
 		const game = this.#games[url];
 		if (!game) return;
-		const cards = game.cards.flatMap((card) => (card.ply === ply ? change(card) : [card]));
+		const cards = game.cards.map((card) => (card.ply === ply ? change(card) : card));
 		this.#save({ ...this.#games, [url]: { ...game, cards } });
 	}
 

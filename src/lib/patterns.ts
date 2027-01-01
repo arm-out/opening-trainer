@@ -44,6 +44,9 @@ export type Moment = { ply: number } & (
 	| { tactic: TacticKind; outcome: 'found' | 'missed' | 'allowed' }
 );
 
+/** How many games to keep a digest of. Each takes a few hundred bytes. */
+export const MAX_DIGESTS = 1000;
+
 /** What's left of a game once it's been reviewed. It's small enough to keep for years. */
 export interface Digest {
 	player: string;

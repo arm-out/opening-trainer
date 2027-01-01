@@ -35,6 +35,8 @@ export interface GameMistakes extends Pick<
 	/** In milliseconds. */
 	endedAt: number;
 	cards: MistakeCard[];
+	/** Moves that turned out fine after a longer search, so that they stay away. */
+	dropped?: number[];
 }
 
 export interface FoundCard extends MistakeCard {
@@ -42,6 +44,8 @@ export interface FoundCard extends MistakeCard {
 	game: GameMistakes;
 }
 
+/** How many games to keep the mistakes of. Each mistake takes about a kilobyte. */
+export const MAX_MISTAKE_GAMES = 300;
 /** How many moves before the mistake to keep. Judging a move looks at two of them. */
 const MOVES_BEFORE = 2;
 /** How many mistakes to add to the reviews each day, so that they don't pile up. */
