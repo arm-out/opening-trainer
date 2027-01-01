@@ -11,7 +11,7 @@ import { mergeMoves, type MoveTree } from '#lib/explorer.ts';
 import { iconShape } from '#lib/labels.ts';
 import { moveBetween, toMoves } from '#lib/moves.ts';
 import { type OpeningMove, parseOpening } from '#lib/opening.ts';
-import { checkPrep, optionFor, type PrepCheck } from '#lib/prep.ts';
+import { checkPrep, departureShapes, optionFor, type PrepCheck } from '#lib/prep.ts';
 import type { Repertoire } from '#lib/repertoire.ts';
 import { Retry } from '#lib/retry.svelte.ts';
 import { accuracyOf, hasBetterMove, isMistake, judge, type Verdict } from '#lib/review.ts';
@@ -111,6 +111,11 @@ export class GameReview {
 
 	get done() {
 		return this.progress === 1;
+	}
+
+	/** Whether the live engine can run. The review needs the computer for itself. */
+	get active() {
+		return this.done || this.trying;
 	}
 
 	get error() {
@@ -322,18 +327,7 @@ export class GameReview {
 	/** The move that left the repertoire, next to the moves that are in it. */
 	get #prepShapes(): DrawShape[] {
 		if (!this.atPrepEnd) return [];
-		const { departure, expected, outcome } = this.prep;
-		const shapes: DrawShape[] = expected.map(({ move: { from, to } }) => ({
-			orig: from,
-			dest: to,
-			brush: 'blue'
-		}));
-		// Without a repertoire there's nothing to leave.
-		if (departure) {
-			const brush = outcome === 'mistake' ? 'red' : 'yellow';
-			shapes.push({ orig: departure.from, dest: departure.to, brush });
-		}
-		return shapes;
+		return departureShapes(this.prep.expected, this.prep.departure, this.game.side);
 	}
 
 	/** The position after this many of the game's moves. */

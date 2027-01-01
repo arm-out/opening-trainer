@@ -14,6 +14,7 @@
 		onreview: () => void;
 		onexplore: () => void;
 		ongames: () => void;
+		ongaps: () => void;
 		onadd: () => void;
 		onupdate: () => void;
 		ondelete: (chapterIds: string[]) => void;
@@ -29,6 +30,7 @@
 		onreview,
 		onexplore,
 		ongames,
+		ongaps,
 		onadd,
 		onupdate,
 		ondelete
@@ -264,7 +266,12 @@
 				</button>
 			</footer>
 		{:else}
-			<SidebarTools {exploring} inGames={false} {onexplore} {ongames} />
+			<SidebarTools
+				current={exploring ? 'explore' : undefined}
+				{onexplore}
+				onreview={ongames}
+				{ongaps}
+			/>
 		{/if}
 	{/if}
 </section>

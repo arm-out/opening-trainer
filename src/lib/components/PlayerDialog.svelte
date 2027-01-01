@@ -7,7 +7,7 @@
 
 <PromptDialog
 	bind:open={recent.asking}
-	heading="Check my last games"
+	heading="Your Chess.com games"
 	label="Chess.com username"
 	placeholder="Username"
 	initial={recent.username}

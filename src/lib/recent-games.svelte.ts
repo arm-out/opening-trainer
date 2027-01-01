@@ -11,6 +11,8 @@ export class RecentGames {
 	#username = $state(loadUsername());
 	#request = $state.raw<AbortController>();
 	readonly #onselect: (game: Game) => void;
+	/** What to do once the player is known, instead of listing their last games. */
+	#onplayer: (() => void) | undefined;
 
 	/** Selects the latest game by itself when the games are opened or the player changes. */
 	constructor(onselect: (game: Game) => void) {
@@ -38,9 +40,15 @@ export class RecentGames {
 		return this.#request !== undefined;
 	}
 
+	/** Asks for the username. */
+	ask(onplayer?: () => void) {
+		this.#onplayer = onplayer;
+		this.asking = true;
+	}
+
 	show() {
 		if (!this.#username) {
-			this.asking = true;
+			this.ask();
 			return;
 		}
 		this.#open = true;
@@ -85,6 +93,10 @@ export class RecentGames {
 			this.#username = name;
 			saveUsername(name);
 			this.#error = '';
+			if (this.#onplayer) {
+				this.#onplayer();
+				return;
+			}
 			this.#games = games;
 			this.#open = true;
 			this.#onselect(games[0]);

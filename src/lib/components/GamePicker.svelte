@@ -9,10 +9,11 @@
 		selected: Game | undefined;
 		onselect: (game: Game) => void;
 		onexplore: () => void;
+		ongaps: () => void;
 		onclose: () => void;
 	}
 
-	let { recent, selected, onselect, onexplore, onclose }: Props = $props();
+	let { recent, selected, onselect, onexplore, ongaps, onclose }: Props = $props();
 
 	// Updating the list makes new objects for the same games.
 	const isSelected = ({ url }: Game) => url === selected?.url;
@@ -60,7 +61,7 @@
 				<path d="m14 6-6 6 6 6" />
 			</svg>
 		</button>
-		<h2 id="games-heading" class="mr-auto text-sm">Last games</h2>
+		<h2 id="games-heading" class="mr-auto text-sm">Review games</h2>
 		<button
 			type="button"
 			aria-label="Update from Chess.com"
@@ -90,7 +91,7 @@
 			aria-label="Change player"
 			title="Change player"
 			class={iconClass}
-			onclick={() => (recent.asking = true)}
+			onclick={() => recent.ask()}
 		>
 			<svg
 				viewBox="0 0 24 24"
@@ -171,5 +172,5 @@
 		</ul>
 	</div>
 
-	<SidebarTools exploring={false} inGames {onexplore} ongames={onclose} />
+	<SidebarTools current="review" {onexplore} onreview={onclose} {ongaps} />
 </section>

@@ -1,18 +1,15 @@
 <script lang="ts">
 	import { fullEngineFile } from '#lib/full-engine.svelte.ts';
-	import type { GameReview } from '#lib/game-review.svelte.ts';
-	import { LiveEngine } from '#lib/live-engine.svelte.ts';
+	import { type Analysis, LiveEngine } from '#lib/live-engine.svelte.ts';
 	import { toMoves } from '#lib/moves.ts';
 	import { toMoveText } from '#lib/opening.ts';
 	import { formatScore } from '#lib/review.ts';
 	import { FULL_SIZE } from '#lib/stockfish.ts';
 	import { onMount } from 'svelte';
 
-	let { review }: { review: GameReview } = $props();
+	let { analysis }: { analysis: Analysis } = $props();
 
-	const { position, evaluation } = $derived(review);
-	// The review needs the computer for itself.
-	const active = $derived(review.done || review.trying);
+	const { position, evaluation, active } = $derived(analysis);
 
 	const MAX_MOVES = 8;
 	const megabytes = Math.round(FULL_SIZE / 1_000_000);
@@ -34,7 +31,7 @@
 
 	$effect(() => {
 		const found = engine?.evaluationOf(position);
-		if (found) review.setLive(position, found);
+		if (found) analysis.setLive(position, found);
 	});
 
 	const lines = $derived.by(() => {
@@ -75,7 +72,7 @@
 						type="button"
 						title={text}
 						class="flex h-6 w-full cursor-pointer items-center gap-2 px-3 text-left text-xs hover:bg-white/5 hover:text-white focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60"
-						onclick={() => review.choose(moves)}
+						onclick={() => analysis.choose(moves)}
 					>
 						<span class="w-9 shrink-0 text-white tabular-nums">{score}</span>
 						<span class="truncate">{text}</span>

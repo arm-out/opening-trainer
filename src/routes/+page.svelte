@@ -9,6 +9,9 @@
 	import ExplorerStatus from '#lib/components/ExplorerStatus.svelte';
 	import GamePicker from '#lib/components/GamePicker.svelte';
 	import GameStatus from '#lib/components/GameStatus.svelte';
+	import GapDetails from '#lib/components/GapDetails.svelte';
+	import GapPicker from '#lib/components/GapPicker.svelte';
+	import GapStatus from '#lib/components/GapStatus.svelte';
 	import MoveNotation from '#lib/components/MoveNotation.svelte';
 	import MoveVerdict from '#lib/components/MoveVerdict.svelte';
 	import PlayerDialog from '#lib/components/PlayerDialog.svelte';
@@ -20,6 +23,9 @@
 	import { Explorer } from '#lib/explorer.svelte.ts';
 	import { mergeMoves, type MoveOption } from '#lib/explorer.ts';
 	import { GameReview } from '#lib/game-review.svelte.ts';
+	import { GapFinder } from '#lib/gap-finder.svelte.ts';
+	import { GapView } from '#lib/gap-view.svelte.ts';
+	import type { Gap } from '#lib/gaps.ts';
 	import { Library } from '#lib/library.svelte.ts';
 	import { parseOpening } from '#lib/opening.ts';
 	import { RecentGames } from '#lib/recent-games.svelte.ts';
@@ -43,6 +49,7 @@
 	const library = new Library();
 	let addingStudy = $state(false);
 	const recent = new RecentGames(openGame);
+	const finder = new GapFinder();
 
 	$effect(() => {
 		if (library.selectedId) saveSelectedId(library.selectedId);
@@ -55,15 +62,18 @@
 	// Merged when it's first needed, and again if the studies change.
 	const moveTree = $derived(mergeMoves(library.studies.flatMap(({ chapters }) => chapters)));
 	// Takes the place of the trainer while it's set.
-	let detour = $state.raw<Explorer | GameReview>();
+	let detour = $state.raw<Explorer | GameReview | GapView>();
 	const explorer = $derived(detour instanceof Explorer ? detour : undefined);
 	const gameReview = $derived(detour instanceof GameReview ? detour : undefined);
+	const gapView = $derived(detour instanceof GapView ? detour : undefined);
+	// The numbers go up while games are still coming in.
+	const gap = $derived(finder.gaps.find(({ id }) => id === gapView?.gap.id) ?? gapView?.gap);
 
 	// Setting this again starts over with what needs playing by then.
 	let session = $state.raw<{ mode: Mode }>({ mode: 'study' });
 	const trainer = $derived.by(() => {
 		const { mode } = session;
-		if (detour || !opening || !chapterId) return undefined;
+		if (detour || finder.open || !opening || !chapterId) return undefined;
 		// Grading a move changes the schedule, which shouldn't change the lines being played.
 		return untrack(() =>
 			mode === 'drill'
@@ -109,6 +119,7 @@
 		if (explorer && !recent.open) switchTo(session.mode);
 		else {
 			recent.close();
+			finder.close();
 			detour = new Explorer(() => moveTree, opening ?? { start: Chess.default(), side: 'white' });
 		}
 	}
@@ -122,8 +133,24 @@
 		detour = review;
 	}
 
+	function showGames() {
+		if (finder.open) switchTo(session.mode);
+		recent.show();
+	}
+
+	function showGaps() {
+		if (!recent.username) {
+			recent.ask(showGaps);
+			return;
+		}
+		recent.close();
+		detour = undefined;
+		finder.show(recent.username, library.studies);
+	}
+
 	function switchTo(mode: Mode) {
 		recent.close();
+		finder.close();
 		detour = undefined;
 		session = { mode };
 	}
@@ -147,7 +174,7 @@
 
 	const player = $derived(detour ?? trainer);
 	// A game is analysed here, so it doesn't need the link to Lichess.
-	const line = $derived(explorer ?? trainer);
+	const line = $derived(explorer ?? gapView ?? trainer);
 
 	const emptyBoard: BoardView = {
 		fen: INITIAL_FEN,
@@ -228,6 +255,18 @@
 				selected={gameReview?.game}
 				onselect={openGame}
 				onexplore={toggleExplorer}
+				ongaps={showGaps}
+				onclose={() => switchTo(session.mode)}
+			/>
+		{:else if finder.open}
+			<GapPicker
+				{finder}
+				username={recent.username}
+				selected={gap}
+				onselect={(gap: Gap) => (detour = new GapView(gap))}
+				onplayer={() => recent.ask(showGaps)}
+				onexplore={toggleExplorer}
+				onreview={showGames}
 				onclose={() => switchTo(session.mode)}
 			/>
 		{:else}
@@ -246,7 +285,8 @@
 				error={[library.error, schedule.error].filter(Boolean).join(' ')}
 				onreview={startReview}
 				onexplore={toggleExplorer}
-				ongames={() => recent.show()}
+				ongames={showGames}
+				ongaps={showGaps}
 				onadd={() => (addingStudy = true)}
 				onupdate={() => library.update()}
 				ondelete={(ids: string[]) => library.deleteChapters(ids)}
@@ -275,6 +315,8 @@
 				<ExplorerStatus {explorer} ondone={() => switchTo(session.mode)} />
 			{:else if gameReview}
 				<GameStatus review={gameReview} ondone={() => switchTo(session.mode)} />
+			{:else if finder.open}
+				<GapStatus view={gapView} ondone={() => switchTo(session.mode)} />
 			{:else if trainer && opening && opening.lines.length > 0}
 				{#key trainer}
 					<TrainingProgress
@@ -293,7 +335,7 @@
 			{/if}
 		</div>
 	</div>
-	{#if annotations.length > 0 || gameReview || (explorer && explorer.options.length > 0)}
+	{#if annotations.length > 0 || gameReview || gapView || (explorer && explorer.options.length > 0)}
 		<div
 			class="flex flex-col gap-4 lg:mt-7 lg:max-h-(--board-size) lg:w-full lg:max-w-72 lg:overflow-y-auto"
 		>
@@ -301,13 +343,19 @@
 				<RetryPanel retry={gameReview.retry} />
 			{:else if gameReview}
 				{#if gameReview.started}
-					<EngineLines review={gameReview} />
+					<EngineLines analysis={gameReview} />
 				{/if}
 				<PrepVerdict review={gameReview} />
 				{#if !gameReview.started || (gameReview.atEnd && !gameReview.trying)}
 					<ReviewSummary review={gameReview} />
 				{/if}
 				<MoveVerdict review={gameReview} />
+			{/if}
+			{#if gapView && gap}
+				{#if gapView.started}
+					<EngineLines analysis={gapView} />
+				{/if}
+				<GapDetails {gap} />
 			{/if}
 			{#if explorer && explorer.options.length > 0}
 				<ExplorerMoves

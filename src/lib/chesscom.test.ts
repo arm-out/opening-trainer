@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchRecentGames, MAX_GAMES, latestGames, parseUsername } from '#lib/chesscom.ts';
+import {
+	fetchMonths,
+	fetchPastGames,
+	fetchRecentGames,
+	latestGames,
+	MAX_GAMES,
+	parseUsername,
+	withPauses
+} from '#lib/chesscom.ts';
 
 type ApiGame = Parameters<typeof latestGames>[0][number];
 
@@ -97,9 +105,66 @@ describe('fetchRecentGames', () => {
 		expect(fetch.mock.calls.map(([url]) => url)).toEqual([ARCHIVES, 'third', 'second']);
 	});
 
+	it('reads every standard game of a month, latest first', async () => {
+		const castled =
+			'[Event "x"]\n\n1. e4 {[%clk 0:02:59]} 1... O-O-O+ 2. a8=Q# {x [e4] e5} 1/2-1/2';
+		serve({
+			[ARCHIVES]: { archives: ['old', 'new'] },
+			new: {
+				games: [
+					apiGame({ url: 'first', end_time: 1 }),
+					apiGame({ url: 'last', end_time: 2, pgn: castled }),
+					apiGame({ url: 'variant', rules: 'chess960' }),
+					apiGame({ url: 'odds', pgn: `[SetUp "1"]\n[FEN "8/8/8/8/8/8/8/8 w - - 0 1"]\n${PGN}` })
+				]
+			}
+		});
+		expect(await fetchMonths('Me')).toEqual(['new', 'old']);
+		const games = await fetchPastGames('new', 'ME');
+		expect(games.map(({ url, sans }) => [url, ...sans])).toEqual([
+			['last', 'e4', 'O-O-O+', 'a8=Q#'],
+			['first', 'e4', 'e5']
+		]);
+		expect(games[1]).toMatchObject({ side: 'white', opponent: 'Rival', result: 'won' });
+	});
+
 	it('makes do with fewer games', async () => {
 		serve({ [ARCHIVES]: { archives: ['only'] }, only: { games: [apiGame()] } });
 		expect(await fetchRecentGames('me')).toHaveLength(1);
+	});
+
+	it('waits and tries again when Chess.com turns a request down', async () => {
+		vi.useFakeTimers();
+		const replies = [
+			() => Promise.reject(new TypeError('Failed to fetch')),
+			() => Promise.resolve(new Response('', { status: 429 })),
+			() => Promise.resolve(Response.json({ archives: ['only'] }))
+		];
+		const fetch = vi.fn(() => replies[fetch.mock.calls.length - 1]());
+		vi.stubGlobal('fetch', fetch);
+		const pauses: boolean[] = [];
+		const { signal } = new AbortController();
+		const months = withPauses(
+			() => fetchMonths('me', signal),
+			signal,
+			(paused) => pauses.push(paused)
+		);
+		await vi.runAllTimersAsync();
+		expect(await months).toEqual(['only']);
+		expect(pauses).toEqual([true, false, true, false]);
+		vi.useRealTimers();
+	});
+
+	it("doesn't wait when that won't help", async () => {
+		const fetch = serve({});
+		const { signal } = new AbortController();
+		const months = withPauses(
+			() => fetchMonths('me', signal),
+			signal,
+			() => {}
+		);
+		await expect(months).rejects.toThrow('no player with that name');
+		expect(fetch).toHaveBeenCalledTimes(1);
 	});
 
 	it('explains what went wrong', async () => {

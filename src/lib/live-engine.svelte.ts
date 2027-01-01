@@ -1,7 +1,21 @@
 import type { Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { Engine, type Evaluation, fullEngine, LITE_ENGINE } from '#lib/engine.ts';
+import type { OpeningMove } from '#lib/opening.ts';
 import { finalEvaluation } from '#lib/review.ts';
+
+/** Something with a position on the board for the engine to look at. */
+export interface Analysis {
+	readonly position: Position;
+	/** The deepest evaluation there is of the position. */
+	readonly evaluation: Evaluation | undefined;
+	/** Whether to run the engine. */
+	readonly active: boolean;
+	/** Takes what the engine found. */
+	setLive(position: Position, evaluation: Evaluation): void;
+	/** Plays the first of some moves. */
+	choose(moves: OpeningMove[]): void;
+}
 
 /** Skips positions that are only passed through. */
 const DELAY = 150;

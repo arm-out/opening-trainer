@@ -1,3 +1,4 @@
+import type { DrawShape } from '@lichess-org/chessground/draw';
 import { makeUci } from 'chessops/util';
 import type { MoveOption, MoveTree } from '#lib/explorer.ts';
 import { type Opening, type OpeningMove, positionKey } from '#lib/opening.ts';
@@ -53,6 +54,25 @@ function outcomeOf(
 	if (!departure) return 'game-end';
 	if (expected.length === 0) return 'line-end';
 	return departure.color === side ? 'mistake' : 'surprise';
+}
+
+/** Arrows for a move that left the repertoire, next to the moves that are in it. */
+export function departureShapes(
+	expected: MoveOption[],
+	departure: OpeningMove | undefined,
+	side: Color
+): DrawShape[] {
+	const shapes: DrawShape[] = expected.map(({ move: { from, to } }) => ({
+		orig: from,
+		dest: to,
+		brush: 'blue'
+	}));
+	if (departure) {
+		const isMistake = expected.length > 0 && departure.color === side;
+		const brush = isMistake ? 'red' : 'yellow';
+		shapes.push({ orig: departure.from, dest: departure.to, brush });
+	}
+	return shapes;
 }
 
 /** The option for a move in the position it was played from, if the repertoire has it. */

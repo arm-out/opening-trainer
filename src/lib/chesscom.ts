@@ -8,7 +8,15 @@ export const MAX_GAMES = 50;
 const MAX_MONTHS = 12;
 
 /** A failure with a message that's safe to show to the user. */
-export class ChessComError extends Error {}
+export class ChessComError extends Error {
+	/** True when it may work in a while. */
+	temporary: boolean;
+
+	constructor(message: string, options?: ErrorOptions & { temporary?: boolean }) {
+		super(message, options);
+		this.temporary = options?.temporary ?? false;
+	}
+}
 
 export interface Game {
 	url: string;
@@ -20,6 +28,20 @@ export interface Game {
 	result: 'won' | 'lost' | 'drew';
 	endedAt: Date;
 }
+
+/** A game of which only the opening matters. */
+export interface PastGame {
+	url: string;
+	/** The first moves, as notation. */
+	sans: string[];
+	side: Color;
+	opponent: string;
+	result: Game['result'];
+	endedAt: Date;
+}
+
+/** How much of the older games to keep, in moves by either side. */
+const MAX_PLIES = 80;
 
 interface ApiGame {
 	url: string;
@@ -40,24 +62,55 @@ export function parseUsername(input: string): string | undefined {
 
 /** Downloads the last standard games a player finished, latest first. There's always at least one. */
 export async function fetchRecentGames(username: string, signal?: AbortSignal): Promise<Game[]> {
-	const name = username.toLowerCase();
-	const { archives } = await request<{ archives: string[] }>(
-		`${API}/${name}/games/archives`,
-		signal
-	);
+	const months = await fetchMonths(username, signal);
 	const found: Game[] = [];
 	// One at a time, because Chess.com may refuse parallel requests.
-	for (const month of archives.slice(-MAX_MONTHS).reverse()) {
+	for (const month of months.slice(0, MAX_MONTHS)) {
 		const { games } = await request<{ games: ApiGame[] }>(month, signal);
-		found.push(...latestGames(games, name, MAX_GAMES - found.length));
+		found.push(...latestGames(games, username, MAX_GAMES - found.length));
 		if (found.length === MAX_GAMES) break;
 	}
 	if (found.length > 0) return found;
 	throw new ChessComError(
-		archives.length > 0
+		months.length > 0
 			? 'This player has no recent games of standard chess.'
 			: "This player hasn't finished any games yet."
 	);
+}
+
+/** The addresses of the months in which a player finished games, latest first. */
+export async function fetchMonths(username: string, signal?: AbortSignal): Promise<string[]> {
+	const { archives } = await request<{ archives: string[] }>(
+		`${API}/${username.toLowerCase()}/games/archives`,
+		signal
+	);
+	return archives.toReversed();
+}
+
+/** Downloads all the standard games of a month, latest first. */
+export async function fetchPastGames(
+	month: string,
+	username: string,
+	signal?: AbortSignal
+): Promise<PastGame[]> {
+	const { games } = await request<{ games: ApiGame[] }>(month, signal);
+	return games
+		.toSorted((a, b) => b.end_time - a.end_time)
+		.flatMap((game) => {
+			// Some games start from another position, which has nothing to do with openings.
+			if (game.rules !== 'chess' || !game.pgn || /^\[FEN /m.test(game.pgn)) return [];
+			return [{ ...summarize(game, username), sans: sansOf(game.pgn) }];
+		});
+}
+
+/** Reads just the notation, which is a lot faster than parsing thousands of games. */
+function sansOf(pgn: string): string[] {
+	return pgn
+		.replace(/^\[.*\]$/gm, '')
+		.replace(/\{[^}]*\}/g, ' ')
+		.split(/\s+/)
+		.filter((token) => /^[a-hKQRBNO]/.test(token))
+		.slice(0, MAX_PLIES);
 }
 
 /** The last games that are standard chess and have moves to look at, latest first. */
@@ -68,18 +121,22 @@ export function latestGames(games: ApiGame[], username: string, limit: number): 
 		if (game.rules !== 'chess' || !game.pgn) continue;
 		const opening = parseOpening(game.pgn);
 		if (!opening || opening.lines.length === 0) continue;
-		const side = game.white.username.toLowerCase() === username.toLowerCase() ? 'white' : 'black';
-		const opponent = game[side === 'white' ? 'black' : 'white'];
-		found.push({
-			url: game.url,
-			opening,
-			side,
-			opponent: opponent.username,
-			result: resultOf(game[side].result, opponent.result),
-			endedAt: new Date(game.end_time * 1000)
-		});
+		found.push({ ...summarize(game, username), opening });
 	}
 	return found;
+}
+
+/** What a game was from the player's side. */
+function summarize(game: ApiGame, username: string): Omit<Game, 'opening'> {
+	const side = game.white.username.toLowerCase() === username.toLowerCase() ? 'white' : 'black';
+	const opponent = game[side === 'white' ? 'black' : 'white'];
+	return {
+		url: game.url,
+		side,
+		opponent: opponent.username,
+		result: resultOf(game[side].result, opponent.result),
+		endedAt: new Date(game.end_time * 1000)
+	};
 }
 
 /** Only the winner's result is "win". The rest say how the game was lost or drawn. */
@@ -88,23 +145,54 @@ function resultOf(own: string, opponents: string): Game['result'] {
 	return opponents === 'win' ? 'lost' : 'drew';
 }
 
+/** How long to wait before trying again, in seconds. */
+const PAUSES = [5, 15, 30];
+
+/**
+ * Tries again after a pause, a few times. Chess.com turns requests down for a moment after a lot of
+ * them, often with a reply that a page can't read, which looks just like a lost connection.
+ */
+export async function withPauses<T>(
+	load: () => Promise<T>,
+	signal: AbortSignal,
+	onpause: (paused: boolean) => void
+): Promise<T> {
+	for (const pause of PAUSES) {
+		try {
+			return await load();
+		} catch (cause) {
+			if (signal.aborted || !(cause instanceof ChessComError && cause.temporary)) throw cause;
+		}
+		onpause(true);
+		await new Promise((resolve) => setTimeout(resolve, pause * 1000));
+		onpause(false);
+		signal.throwIfAborted();
+	}
+	return load();
+}
+
 async function request<T>(url: string, signal?: AbortSignal): Promise<T> {
 	let response: Response;
 	try {
 		response = await fetch(url, { signal });
 	} catch (cause) {
 		throw new ChessComError("Couldn't reach Chess.com. Check your connection and try again.", {
-			cause
+			cause,
+			temporary: true
 		});
 	}
 	if (response.status === 404) {
 		throw new ChessComError('Chess.com has no player with that name.');
 	}
 	if (response.status === 429) {
-		throw new ChessComError('Chess.com is limiting requests. Wait a minute and try again.');
+		throw new ChessComError('Chess.com is limiting requests. Wait a minute and try again.', {
+			temporary: true
+		});
 	}
 	if (!response.ok) {
-		throw new ChessComError(`Chess.com returned an error (${response.status}). Try again later.`);
+		throw new ChessComError(`Chess.com returned an error (${response.status}). Try again later.`, {
+			temporary: response.status >= 500
+		});
 	}
 	try {
 		return (await response.json()) as T;
