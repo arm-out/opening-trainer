@@ -3,7 +3,16 @@ import type { Game } from '#lib/chesscom.ts';
 import type { Evaluation } from '#lib/engine.ts';
 import { toMoves } from '#lib/moves.ts';
 import type { OpeningMove } from '#lib/opening.ts';
+import { MAX_LINE } from '#lib/reasons.ts';
 import { judge, type Verdict } from '#lib/review.ts';
+import type { ReviewEvaluation } from '#lib/saved-reviews.svelte.ts';
+
+/** Leaves out what isn't needed to judge moves, to save space. */
+export const shorten = ({ depth, lines, rechecked }: ReviewEvaluation): ReviewEvaluation => ({
+	depth,
+	rechecked,
+	lines: lines.map(({ score, moves }) => ({ score, moves: moves.slice(0, MAX_LINE) }))
+});
 
 /** A game with what the engine said about it. */
 export interface ReviewedGame {

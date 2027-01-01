@@ -1,6 +1,6 @@
 import { type Game, MAX_GAMES } from '#lib/chesscom.ts';
 import type { Evaluation } from '#lib/engine.ts';
-import { MAX_LINE } from '#lib/reasons.ts';
+import { shorten } from '#lib/reviewed-game.ts';
 import { VERSION } from '#lib/stockfish.ts';
 import { loadGameReviews, saveGameReviews } from '#lib/storage.ts';
 
@@ -39,17 +39,12 @@ class SavedReviews {
 
 	/** Makes room by letting go of the oldest game. */
 	save({ url, endedAt }: Game, { evaluations, accuracy }: SavedReview) {
-		const shortened = evaluations.map(({ depth, lines, rechecked }) => ({
-			depth,
-			rechecked,
-			lines: lines.map(({ score, moves }) => ({ score, moves: moves.slice(0, MAX_LINE) }))
-		}));
 		const others = Object.entries(this.#reviews)
 			.filter(([other]) => other !== url)
 			.sort(([, a], [, b]) => (a.endedAt ?? 0) - (b.endedAt ?? 0));
 		this.#reviews = Object.fromEntries([
 			...others.slice(1 - MAX_GAMES),
-			[url, { evaluations: shortened, accuracy, endedAt: endedAt.getTime() }]
+			[url, { evaluations: evaluations.map(shorten), accuracy, endedAt: endedAt.getTime() }]
 		]);
 		saveGameReviews(SAVED_VERSION, this.#reviews);
 	}

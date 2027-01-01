@@ -2,6 +2,7 @@ import { INITIAL_FEN } from 'chessops/fen';
 import { BulkReview } from '#lib/bulk-review.svelte.ts';
 import type { Game } from '#lib/chesscom.ts';
 import { digests } from '#lib/digests.svelte.ts';
+import { comparePaces } from '#lib/pace.ts';
 import { countPatterns, type Found } from '#lib/patterns.ts';
 import { findTrends } from '#lib/progress.ts';
 import { RatingHistory } from '#lib/rating-history.svelte.ts';
@@ -74,6 +75,9 @@ export class PatternView {
 	readonly count = $derived(this.#recent.length);
 
 	readonly patterns = $derived(countPatterns(this.#recent));
+
+	/** Whether the user goes wrong more often when they're fast, slow or short of time. */
+	readonly paces = $derived(comparePaces(this.#recent.map(([, { paces }]) => paces)));
 
 	/** Games of different speeds don't compare, so this is about the most frequent one. */
 	readonly progressSpeed = $derived(this.speed ?? this.speeds.at(0));

@@ -1,5 +1,6 @@
 import type { Color } from 'chessops/types';
 import type { Evaluation } from '#lib/engine.ts';
+import type { PaceCounts } from '#lib/pace.ts';
 import { type Chance, findChance, type Reason } from '#lib/reasons.ts';
 import {
 	type Context,
@@ -56,6 +57,8 @@ export interface Digest {
 	/** How many of the mistakes can't be explained. */
 	unexplained: number;
 	moments: Moment[];
+	/** Missing without a clock, and from older reviews. */
+	paces?: PaceCounts;
 	/** The numbers from the first search, if a longer one has changed them since. */
 	progress?: Pick<Digest, 'accuracy' | 'moveCount' | 'mistakeCount'>;
 }

@@ -4,11 +4,12 @@ import { digests } from '#lib/digests.svelte.ts';
 import type { Evaluation } from '#lib/engine.ts';
 import { evaluateGame, startEngines } from '#lib/evaluate-game.ts';
 import { mergeMoves } from '#lib/explorer.ts';
+import { mistakes } from '#lib/mistakes.svelte.ts';
 import { parseOpening } from '#lib/opening.ts';
 import { checkPrep } from '#lib/prep.ts';
 import type { Repertoire } from '#lib/repertoire.ts';
 import { accuracyOf, judge } from '#lib/review.ts';
-import { savedReviews } from '#lib/saved-reviews.svelte.ts';
+import { type ReviewEvaluation, savedReviews } from '#lib/saved-reviews.svelte.ts';
 
 /** Reviews all the games that weren't reviewed yet, one after the other. */
 export class BulkReview {
@@ -24,6 +25,14 @@ export class BulkReview {
 		this.#games = games;
 		this.#chapters = chapters;
 	}
+
+	/** The repertoire for each side. */
+	readonly #trees = $derived.by(() => {
+		const chapters = this.#chapters();
+		const treeFor = (side: Color) =>
+			mergeMoves(chapters.filter(({ pgn }) => parseOpening(pgn)?.side === side));
+		return { white: treeFor('white'), black: treeFor('black') };
+	});
 
 	get left(): Game[] {
 		return this.#games().filter(({ url }) => !digests.has(url));
@@ -69,30 +78,42 @@ export class BulkReview {
 		});
 	}
 
-	async #run(signal: AbortSignal) {
-		const chapters = this.#chapters();
-		const treeFor = (side: Color) =>
-			mergeMoves(chapters.filter(({ pgn }) => parseOpening(pgn)?.side === side));
-		const trees = { white: treeFor('white'), black: treeFor('black') };
-		const finish = (game: Game, evaluations: Evaluation[]) => {
-			const { start, lines } = game.opening;
-			const [moves] = lines;
-			const prepLength = checkPrep(game.opening, game.side, trees[game.side]).moves.length;
-			const context = { start, moves, evaluations, prepLength };
-			const verdicts = moves.map((_, ply) => judge(context, ply));
-			digests.save(game, evaluations, verdicts);
-			return accuracyOf(game.side, moves, verdicts);
-		};
+	/** Takes what's missing from games that were reviewed before. Returns a function that stops it. */
+	catchUp(): () => void {
+		const request = new AbortController();
+		void this.#catchUp(request.signal);
+		return () => request.abort();
+	}
 
-		const unknown: Game[] = [];
-		for (const game of this.left) {
+	async #catchUp(signal: AbortSignal) {
+		const isComplete = ({ url, clocks }: Game) =>
+			mistakes.has(url) && digests.has(url) && !(clocks && !digests.get(url)?.paces);
+		for (const game of this.#games()) {
+			const evaluations = savedReviews.get(game.url)?.evaluations;
+			if (evaluations?.length !== game.opening.lines[0].length + 1 || isComplete(game)) continue;
 			// Keeps the page responsive.
 			await new Promise((resolve) => setTimeout(resolve));
 			if (signal.aborted) return;
-			const saved = savedReviews.get(game.url)?.evaluations;
-			if (saved?.length === game.opening.lines[0].length + 1) finish(game, saved);
-			else unknown.push(game);
+			this.#finish(game, evaluations);
 		}
+	}
+
+	/** Judges the moves and keeps what matters. Returns the accuracy. */
+	#finish(game: Game, evaluations: ReviewEvaluation[]) {
+		const { start, lines } = game.opening;
+		const [moves] = lines;
+		const prepLength = checkPrep(game.opening, game.side, this.#trees[game.side]).moves.length;
+		const context = { start, moves, evaluations, prepLength };
+		const verdicts = moves.map((_, ply) => judge(context, ply));
+		digests.save(game, evaluations, verdicts);
+		mistakes.save(game, evaluations, verdicts);
+		return accuracyOf(game.side, moves, verdicts);
+	}
+
+	async #run(signal: AbortSignal) {
+		await this.#catchUp(signal);
+		if (signal.aborted) return;
+		const unknown = this.left;
 		if (!this.#wanted || unknown.length === 0) return;
 
 		const engines = startEngines(2);
@@ -117,7 +138,7 @@ export class BulkReview {
 					{ engines }
 				);
 				if (signal.aborted) return;
-				savedReviews.save(game, { evaluations, accuracy: finish(game, evaluations) });
+				savedReviews.save(game, { evaluations, accuracy: this.#finish(game, evaluations) });
 			}
 			this.#wanted = false;
 		} catch {

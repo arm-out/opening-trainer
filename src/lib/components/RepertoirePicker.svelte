@@ -1,5 +1,6 @@
 <script lang="ts">
 	import SidebarTools from '#lib/components/SidebarTools.svelte';
+	import type { pickCards } from '#lib/mistakes.ts';
 	import { parseOpening } from '#lib/opening.ts';
 	import type { Study } from '#lib/repertoire.ts';
 	import { inDays, schedule } from '#lib/schedule.svelte.ts';
@@ -8,10 +9,14 @@
 		studies: Study[];
 		selectedId: string | undefined;
 		reviewing: boolean;
+		/** What there is to review from the user's games. */
+		mistakes: ReturnType<typeof pickCards>;
+		reviewingMistakes: boolean;
 		exploring: boolean;
 		updating: boolean;
 		error: string;
 		onreview: () => void;
+		onmistakes: () => void;
 		onexplore: () => void;
 		ongames: () => void;
 		ongaps: () => void;
@@ -20,14 +25,30 @@
 		ondelete: (chapterIds: string[]) => void;
 	}
 
+	interface ReviewRow {
+		label: string;
+		/** Takes the place of the button during the review. */
+		left: string;
+		next: string;
+		due: number;
+		/** How many more there are on the days after. */
+		later?: number;
+		daysUntilDue: number | undefined;
+		active: boolean;
+		onstart: () => void;
+	}
+
 	let {
 		studies,
 		selectedId = $bindable(),
 		reviewing,
+		mistakes,
+		reviewingMistakes,
 		exploring,
 		updating,
 		error,
 		onreview,
+		onmistakes,
 		onexplore,
 		ongames,
 		ongaps,
@@ -83,6 +104,39 @@
 			list?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' });
 	});
 </script>
+
+{#snippet reviewRow({
+	label,
+	left,
+	next,
+	due,
+	later = 0,
+	daysUntilDue,
+	active,
+	onstart
+}: ReviewRow)}
+	{#if due > 0 && !active}
+		<button
+			type="button"
+			class="flex cursor-pointer items-baseline justify-between gap-2 border-b-[0.5px] border-white/25 px-3 py-2 text-left text-sm text-amber-200 hover:bg-white/5 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60"
+			onclick={() => {
+				stopDeleting();
+				onstart();
+			}}
+		>
+			{label}
+			{#if later > 0}
+				<span class="text-xs text-white/40 tabular-nums" title="A few are added every day">
+					{later} more later
+				</span>
+			{/if}
+		</button>
+	{:else if daysUntilDue !== undefined}
+		<p class="border-b-[0.5px] border-white/25 px-3 py-2 text-sm text-white/50">
+			{due > 0 ? left : `${next} ${inDays(daysUntilDue)}`}
+		</p>
+	{/if}
+{/snippet}
 
 <section
 	aria-labelledby="repertoire-heading"
@@ -168,26 +222,25 @@
 		{error}
 	</p>
 
-	{#if due > 0 && !reviewing}
-		<button
-			type="button"
-			class="cursor-pointer border-b-[0.5px] border-white/25 px-3 py-2 text-left text-sm text-amber-200 hover:bg-white/5 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60"
-			onclick={() => {
-				stopDeleting();
-				onreview();
-			}}
-		>
-			Review {count(due, 'move')}
-		</button>
-	{:else if daysUntilDue !== undefined}
-		<p class="border-b-[0.5px] border-white/25 px-3 py-2 text-sm text-white/50">
-			{#if due > 0}
-				{count(due, 'move')} left to review
-			{:else}
-				Next review {inDays(daysUntilDue)}
-			{/if}
-		</p>
-	{/if}
+	{@render reviewRow({
+		label: `Review ${count(due, 'opening move')}`,
+		left: `${count(due, 'opening move')} left to review`,
+		next: 'Next opening review',
+		due,
+		daysUntilDue,
+		active: reviewing,
+		onstart: onreview
+	})}
+	{@render reviewRow({
+		label: `Review ${count(mistakes.due.length, 'mistake')}`,
+		left: `${count(mistakes.due.length, 'mistake')} left to review`,
+		next: 'Next mistake review',
+		due: mistakes.due.length,
+		later: mistakes.later,
+		daysUntilDue: mistakes.daysUntilDue,
+		active: reviewingMistakes,
+		onstart: onmistakes
+	})}
 
 	{#if chapters.length === 0}
 		<p class="p-3 text-sm text-white/50">No repertoires yet.</p>
@@ -215,7 +268,7 @@
 							{:else}
 								<button
 									type="button"
-									aria-pressed={!exploring && chapter.id === selectedId}
+									aria-pressed={!exploring && !reviewingMistakes && chapter.id === selectedId}
 									class="flex w-full cursor-pointer scroll-mb-12 items-baseline gap-3 px-3 py-2 text-left text-sm hover:text-white focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60 aria-pressed:bg-white/5 aria-pressed:text-white"
 									onclick={() => (selectedId = chapter.id)}
 								>

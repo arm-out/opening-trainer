@@ -13,6 +13,7 @@
 	import GapPicker from '#lib/components/GapPicker.svelte';
 	import GapStatus from '#lib/components/GapStatus.svelte';
 	import KeyMoments from '#lib/components/KeyMoments.svelte';
+	import MistakeStatus from '#lib/components/MistakeStatus.svelte';
 	import MoveNotation from '#lib/components/MoveNotation.svelte';
 	import MoveVerdict from '#lib/components/MoveVerdict.svelte';
 	import PatternList from '#lib/components/PatternList.svelte';
@@ -30,6 +31,8 @@
 	import { GapView } from '#lib/gap-view.svelte.ts';
 	import type { Gap } from '#lib/gaps.ts';
 	import { Library } from '#lib/library.svelte.ts';
+	import { MistakeReview } from '#lib/mistake-review.svelte.ts';
+	import { mistakes } from '#lib/mistakes.svelte.ts';
 	import { parseOpening } from '#lib/opening.ts';
 	import type { Found } from '#lib/patterns.ts';
 	import { PatternView } from '#lib/pattern-view.svelte.ts';
@@ -41,6 +44,7 @@
 		deleteProgress,
 		HISTORY_KEY,
 		loadProgress,
+		MISTAKES_KEY,
 		saveProgress,
 		saveSelectedId,
 		STUDIES_KEY
@@ -75,11 +79,14 @@
 	// Merged when it's first needed, and again if the studies change.
 	const moveTree = $derived(mergeMoves(library.studies.flatMap(({ chapters }) => chapters)));
 	// Takes the place of the trainer while it's set.
-	let detour = $state.raw<Explorer | GameReview | GapView | PatternView | Practice>();
+	let detour = $state.raw<
+		Explorer | GameReview | GapView | MistakeReview | PatternView | Practice
+	>();
 	const explorer = $derived(detour instanceof Explorer ? detour : undefined);
 	const gameReview = $derived(detour instanceof GameReview ? detour : undefined);
 	const gapView = $derived(detour instanceof GapView ? detour : undefined);
 	const practice = $derived(detour instanceof Practice ? detour : undefined);
+	const mistakeReview = $derived(detour instanceof MistakeReview ? detour : undefined);
 	const showsPatterns = $derived(detour === patterns);
 	// The numbers go up while games are still coming in.
 	const gap = $derived(finder.gaps.find(({ id }) => id === gapView?.gap.id) ?? gapView?.gap);
@@ -114,6 +121,18 @@
 		return () => current?.stop();
 	});
 
+	$effect(() => {
+		const current = mistakeReview;
+		return () => current?.stop();
+	});
+
+	const dueMistakes = $derived(mistakes.pick(recent.username));
+
+	// Games that were reviewed before this kept as much about them.
+	$effect(() => {
+		if (recent.games.length > 0) return untrack(() => patterns.bulk.catchUp());
+	});
+
 	// Reviewing all games only goes on while there's no game that needs the engine.
 	const isIdle = $derived(recent.games.length > 0 && (showsPatterns || practice !== undefined));
 	$effect(() => {
@@ -133,6 +152,7 @@
 	const waiting = $derived(
 		gameReview?.waiting ||
 			practice?.waiting ||
+			mistakeReview?.waiting ||
 			trainer?.phase === 'line-end' ||
 			(session.mode === 'review' && trainer?.phase === 'finished' && nextToReview !== undefined)
 	);
@@ -141,6 +161,11 @@
 		if (!nextToReview) return;
 		library.selectedId = nextToReview.id;
 		switchTo('review');
+	}
+
+	function reviewMistakes() {
+		switchTo(session.mode);
+		detour = new MistakeReview(dueMistakes.due, () => switchTo(session.mode));
 	}
 
 	/** Starts where the selected chapter does, which is almost always the usual position. */
@@ -205,6 +230,7 @@
 	function advance() {
 		if (gameReview) gameReview.advance();
 		else if (practice) practice.advance();
+		else if (mistakeReview) mistakeReview.advance();
 		else if (trainer?.phase === 'finished') startReview();
 		else trainer?.nextLine();
 	}
@@ -269,7 +295,7 @@
 		if (!press || !(target instanceof Element)) return;
 		if (target.closest('a, button, input, label, dialog')) return;
 		// Moves can be tried on the board.
-		if ((gameReview || practice) && target.closest('.cg-wrap')) return;
+		if ((gameReview || practice || mistakeReview) && target.closest('.cg-wrap')) return;
 		const selectingText = Math.hypot(clientX - press.x, clientY - press.y) > 8;
 		if (!selectingText) advance();
 	}
@@ -283,6 +309,7 @@
 	onstorage={({ key }) => {
 		if (key === STUDIES_KEY || key === null) library.reload();
 		if (key === HISTORY_KEY || key === null) schedule.reload();
+		if (key === MISTAKES_KEY || key === null) mistakes.reload();
 	}}
 	onfocus={handleFocus}
 />
@@ -334,10 +361,13 @@
 					}
 				}
 				reviewing={session.mode === 'review' && !detour}
+				mistakes={dueMistakes}
+				reviewingMistakes={mistakeReview !== undefined}
 				exploring={explorer !== undefined}
 				updating={library.updating}
-				error={[library.error, schedule.error].filter(Boolean).join(' ')}
+				error={[library.error, schedule.error, mistakes.error].filter(Boolean).join(' ')}
 				onreview={startReview}
+				onmistakes={reviewMistakes}
 				onexplore={toggleExplorer}
 				ongames={showGames}
 				ongaps={showGaps}
@@ -375,6 +405,8 @@
 					onback={() => (detour = patterns)}
 					ondone={() => switchTo(session.mode)}
 				/>
+			{:else if mistakeReview}
+				<MistakeStatus review={mistakeReview} ondone={() => switchTo(session.mode)} />
 			{:else if finder.open}
 				<GapStatus view={gapView} ondone={() => switchTo(session.mode)} />
 			{:else if trainer && opening && opening.lines.length > 0}
@@ -395,7 +427,7 @@
 			{/if}
 		</div>
 	</div>
-	{#if annotations.length > 0 || gameReview || gapView || showsPatterns || practice || (explorer && explorer.options.length > 0)}
+	{#if annotations.length > 0 || gameReview || gapView || showsPatterns || practice || mistakeReview?.retry || (explorer && explorer.options.length > 0)}
 		<div
 			class="flex flex-col gap-4 lg:mt-7 lg:max-h-(--board-size) lg:w-full lg:max-w-72 lg:overflow-y-auto"
 		>
@@ -416,6 +448,9 @@
 			{/if}
 			{#if practice}
 				<RetryPanel retry={practice.retry} title={practice.name} />
+			{/if}
+			{#if mistakeReview?.retry}
+				<RetryPanel retry={mistakeReview.retry} title="Mistake review" />
 			{/if}
 			{#if showsPatterns}
 				<PatternList

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Game } from '#lib/chesscom.ts';
 	import ProgressPanel from '#lib/components/ProgressPanel.svelte';
+	import { PACES } from '#lib/pace.ts';
 	import type { PatternView } from '#lib/pattern-view.svelte.ts';
 	import type { Found, MistakeRow, TacticRow } from '#lib/patterns.ts';
 	import { MAX_POSITIONS } from '#lib/practice.svelte.ts';
@@ -16,6 +17,8 @@
 
 	const { bulk, count, games, speeds } = $derived(patterns);
 	const { mistakes, tactics, mistakeCount, unexplained } = $derived(patterns.patterns);
+	const { paces } = $derived(patterns);
+	const highestRate = $derived(Math.max(...paces.map(({ rate }) => rate)));
 	const left = $derived(bulk.left.length);
 	const most = $derived(Math.max(...mistakes.map(({ moments }) => moments.length)));
 
@@ -215,6 +218,23 @@
 							</li>
 						{/each}
 					</ul>
+				{/if}
+				{#if paces.length > 0}
+					<h3 class="px-3 pt-3 pb-1 text-xs text-white/40">Mistakes per 40 moves, by time</h3>
+					<dl>
+						{#each paces as { pace, rate, moves, mistakes } (pace)}
+							<div class="px-3 py-2" title={PACES[pace].meaning}>
+								<div class="flex justify-between gap-2">
+									<dt>{PACES[pace].name}</dt>
+									<dd class="text-white tabular-nums">{rate.toFixed(1)}</dd>
+								</div>
+								{@render bar(highestRate > 0 ? rate / highestRate : 0, 'bg-violet-500')}
+								<p class="mt-1 text-xs text-white/40 tabular-nums">
+									{mistakes} in {moves} moves
+								</p>
+							</div>
+						{/each}
+					</dl>
 				{/if}
 				{#if unexplained > 0}
 					<p class="px-3 pt-2 pb-3 text-xs text-white/40">

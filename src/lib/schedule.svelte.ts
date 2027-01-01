@@ -17,6 +17,11 @@ class Schedule {
 	#history = $state.raw<History>(loadHistory());
 	#today = $state(dayOf(new Date()));
 
+	/** The day it is, counted like in reviews. */
+	get today() {
+		return this.#today;
+	}
+
 	/** Reads the reviews back from local storage. */
 	reload() {
 		this.#history = loadHistory();

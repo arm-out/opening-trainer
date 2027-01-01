@@ -7,6 +7,7 @@ import { evaluateGame } from '#lib/evaluate-game.ts';
 import { iconShape, squareColor } from '#lib/labels.ts';
 import { moveBetween } from '#lib/moves.ts';
 import type { OpeningMove } from '#lib/opening.ts';
+import type { MoveTime } from '#lib/pace.ts';
 import { hasBetterMove, judge, type Verdict } from '#lib/review.ts';
 import type { ReviewedGame } from '#lib/reviewed-game.ts';
 import { playSound } from '#lib/sound.ts';
@@ -38,11 +39,19 @@ export interface RetryStep {
 	ply: number;
 	/** Something to say about it before the user has tried. */
 	note?: string;
+	/** How long the move took in the game. */
+	time?: MoveTime;
+	/** Takes whether it was found at the first try. Without that, it comes back at the end. */
+	ongrade?: (right: boolean) => void;
 }
 
 /** Goes back to the user's mistakes to find better moves. */
 export class Retry {
-	readonly #steps: RetryStep[];
+	/** How many more steps are still going to be added. */
+	#expected = $state(0);
+	/** The ones that come back after all the others. */
+	#again = $state.raw<RetryStep[]>([]);
+	#steps = $state.raw<RetryStep[]>([]);
 	readonly #onclose: () => void;
 	readonly #first: number;
 	#request = new AbortController();
@@ -50,6 +59,10 @@ export class Retry {
 	#phase = $state<Phase>('finding');
 	#guess = $state.raw<Guess>();
 	#found = $state(0);
+	/** Whether the user already got this one wrong. */
+	#missed = $state(false);
+	/** How many steps are there for a second time or more. */
+	#repeated = $state(0);
 	#error = $state('');
 
 	/** Starts at one of the steps and goes on to the later ones. */
@@ -58,6 +71,17 @@ export class Retry {
 		this.#onclose = onclose;
 		this.#index = first;
 		this.#first = first;
+	}
+
+	add(step: RetryStep) {
+		this.#steps = [...this.#steps, step];
+		if (this.#phase === 'finished') this.#goOn();
+	}
+
+	/** Says how many more steps are going to be added. */
+	expect(count: number) {
+		this.#expected = count;
+		if (this.#phase === 'finished' && count === 0) this.#repeat();
 	}
 
 	stop() {
@@ -85,9 +109,30 @@ export class Retry {
 		return this.#steps.length;
 	}
 
+	/** How many are left to find, with this one. */
+	get left() {
+		if (this.#phase === 'finished') return this.#expected;
+		const ahead = this.total - this.#index + this.#expected;
+		// A missed one already counts among the ones that come back.
+		return ahead + this.#again.length - (this.repeats && this.#missed ? 1 : 0);
+	}
+
+	get isLast() {
+		return this.number === this.total && this.#expected === 0 && this.#again.length === 0;
+	}
+
+	/** Whether the ones that weren't found at the first try come back. */
+	get repeats() {
+		return this.#step.ongrade !== undefined;
+	}
+
+	get missed() {
+		return this.#missed;
+	}
+
 	/** How many were found, out of the ones that were tried. */
 	get score() {
-		return { found: this.#found, tried: this.total - this.#first };
+		return { found: this.#found, tried: this.total - this.#first - this.#repeated };
 	}
 
 	/** The index of the move in the game. */
@@ -97,6 +142,10 @@ export class Retry {
 
 	get note() {
 		return this.#step.note;
+	}
+
+	get time() {
+		return this.#step.time;
 	}
 
 	get game() {
@@ -121,7 +170,8 @@ export class Retry {
 
 	/** Whether the user has to ask for what comes next. */
 	get waiting() {
-		return this.#phase === 'found' || this.#phase === 'shown' || this.#phase === 'finished';
+		if (this.#phase === 'finished') return this.#expected === 0;
+		return this.#phase === 'found' || this.#phase === 'shown';
 	}
 
 	get position() {
@@ -165,6 +215,7 @@ export class Retry {
 		// The longer search can find that the move was fine after all.
 		if (isSame && hasBetterMove(played.verdict?.label)) {
 			this.#guess = { move, verdict: played.verdict, repeated: true };
+			this.#miss();
 			void playSound('mistake');
 			return;
 		}
@@ -178,17 +229,40 @@ export class Retry {
 		this.#cancel();
 		this.#guess = undefined;
 		this.#phase = 'shown';
+		this.#miss();
 	}
 
 	next() {
 		if (!this.waiting) return;
 		if (this.#phase === 'finished') this.#onclose();
-		else if (this.number === this.total) this.#phase = 'finished';
-		else {
-			this.#index += 1;
-			this.#guess = undefined;
-			this.#phase = 'finding';
-		}
+		else if (this.number === this.total) {
+			this.#phase = 'finished';
+			if (this.#expected === 0) this.#repeat();
+		} else this.#goOn();
+	}
+
+	/** Brings back the ones that were missed, if there are any. */
+	#repeat() {
+		if (this.#again.length === 0) return;
+		this.#steps = [...this.#steps, ...this.#again];
+		this.#repeated += this.#again.length;
+		this.#again = [];
+		this.#goOn();
+	}
+
+	#goOn() {
+		this.#index += 1;
+		this.#guess = undefined;
+		this.#missed = false;
+		this.#phase = 'finding';
+	}
+
+	#miss() {
+		if (this.#missed) return;
+		this.#missed = true;
+		if (!this.#step.ongrade) return;
+		this.#step.ongrade(false);
+		this.#again = [...this.#again, this.#step];
 	}
 
 	/** The user's move, unless it was taken back for being wrong. */
@@ -232,10 +306,16 @@ export class Retry {
 		this.#guess = { move, verdict, evaluation, repeated: false };
 		if (hasBetterMove(verdict.label)) {
 			this.#phase = 'finding';
+			this.#miss();
 			void playSound('mistake');
 		} else {
 			this.#phase = 'found';
-			this.#found += 1;
+			if (!this.repeats) this.#found += 1;
+			else if (!this.#missed) {
+				// Finding it the second time around doesn't count.
+				if (this.#steps.indexOf(this.#step) === this.#index) this.#found += 1;
+				this.#step.ongrade?.(true);
+			}
 		}
 	}
 }

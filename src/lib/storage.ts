@@ -1,3 +1,4 @@
+import type { GameMistakes } from '#lib/mistakes.ts';
 import type { Digest } from '#lib/patterns.ts';
 import type { SavedReview } from '#lib/saved-reviews.svelte.ts';
 import type { Study } from '#lib/repertoire.ts';
@@ -6,6 +7,7 @@ import type { Progress } from '#lib/training.ts';
 
 export const STUDIES_KEY = 'opening-trainer:studies';
 export const HISTORY_KEY = 'opening-trainer:reviews';
+export const MISTAKES_KEY = 'opening-trainer:mistakes';
 const SELECTED_KEY = 'opening-trainer:selected';
 const USERNAME_KEY = 'opening-trainer:chess-com';
 const GAME_REVIEWS_KEY = 'opening-trainer:game-reviews';
@@ -106,6 +108,31 @@ export function saveDigests(digests: Record<string, Digest>) {
 	}
 }
 
+/** The user's mistakes with their reviews, by the URL of the game. */
+export function loadMistakes(): Record<string, GameMistakes> {
+	try {
+		const saved: unknown = JSON.parse(localStorage.getItem(MISTAKES_KEY) ?? '{}');
+		if (typeof saved !== 'object' || saved === null) return {};
+		return Object.fromEntries(
+			Object.entries(saved).filter((entry): entry is [string, GameMistakes] =>
+				isGameMistakes(entry[1])
+			)
+		);
+	} catch {
+		return {};
+	}
+}
+
+/** Returns false if the browser refused to save. */
+export function saveMistakes(mistakes: Record<string, GameMistakes>): boolean {
+	try {
+		localStorage.setItem(MISTAKES_KEY, JSON.stringify(mistakes));
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 /** Where the drill of a chapter was left. */
 export function loadProgress(chapterId: string): Progress | undefined {
 	try {
@@ -183,6 +210,29 @@ function isDigest(value: unknown): value is Digest {
 		Number.isInteger(value.mistakeCount) &&
 		'moments' in value &&
 		Array.isArray(value.moments)
+	);
+}
+
+function isGameMistakes(value: unknown): value is GameMistakes {
+	return (
+		hasStrings(value, 'player', 'side', 'opponent') &&
+		'endedAt' in value &&
+		Number.isInteger(value.endedAt) &&
+		'cards' in value &&
+		Array.isArray(value.cards) &&
+		value.cards.every(
+			(card) =>
+				hasStrings(card, 'position', 'start') &&
+				'ply' in card &&
+				Number.isInteger(card.ply) &&
+				'moves' in card &&
+				Array.isArray(card.moves) &&
+				'evaluations' in card &&
+				Array.isArray(card.evaluations) &&
+				card.evaluations.length === card.moves.length + 1 &&
+				'reviews' in card &&
+				isReviews(card.reviews)
+		)
 	);
 }
 

@@ -1,5 +1,6 @@
 import type { Game } from '#lib/chesscom.ts';
 import type { Evaluation } from '#lib/engine.ts';
+import { countPaces } from '#lib/pace.ts';
 import { type Digest, findMoments } from '#lib/patterns.ts';
 import { accuracyOf, type Verdict } from '#lib/review.ts';
 import { loadDigests, saveDigests } from '#lib/storage.ts';
@@ -15,6 +16,10 @@ class Digests {
 		return url in this.#digests;
 	}
 
+	get(url: string): Digest | undefined {
+		return this.#digests[url];
+	}
+
 	/** The games of a player, latest first. */
 	of(player: string): [url: string, digest: Digest][] {
 		return Object.entries(this.#digests)
@@ -23,7 +28,7 @@ class Digests {
 	}
 
 	save(
-		{ url, player, speed, side, endedAt, opening }: Game,
+		{ url, player, speed, side, endedAt, opening, clocks }: Game,
 		evaluations: (Evaluation | undefined)[],
 		verdicts: (Verdict | undefined)[]
 	) {
@@ -35,7 +40,8 @@ class Digests {
 			speed,
 			endedAt: endedAt.getTime(),
 			accuracy: accuracyOf(side, moves, verdicts),
-			...findMoments({ start, moves, evaluations }, verdicts, side)
+			...findMoments({ start, moves, evaluations }, verdicts, side),
+			paces: clocks && countPaces(clocks, moves, verdicts, side)
 		};
 		if (earlier) {
 			// The longer search is stricter, and not every game gets it. Progress needs the same for all.

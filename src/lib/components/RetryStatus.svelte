@@ -5,7 +5,8 @@
 		retry: Retry;
 		/** Where it goes back to. */
 		origin: string;
-		onback: () => void;
+		/** Without it there's no way back before the end. */
+		onback?: () => void;
 	}
 
 	let { retry, origin, onback }: Props = $props();
@@ -14,7 +15,7 @@
 		if (retry.phase === 'finished') {
 			return { hint: `to go back to ${origin}`, label: `Back to ${origin}` };
 		}
-		if (retry.number === retry.total) return { hint: 'to finish', label: 'Finish' };
+		if (retry.isLast) return { hint: 'to finish', label: 'Finish' };
 		return { hint: 'for the next mistake', label: 'Next mistake' };
 	});
 
@@ -28,15 +29,17 @@
 			<span class="pointer-coarse:hidden">Press Space {next.hint}</span>
 			<span class="hidden pointer-coarse:inline">{next.label}</span>
 		</button>
+	{:else if retry.phase === 'finished'}
+		Checking the next position…
 	{:else}
 		{retry.game.side === 'white' ? 'White' : 'Black'} to move
 	{/if}
 </span>
-{#if !retry.waiting}
+{#if !retry.waiting && retry.phase !== 'finished'}
 	<button type="button" class={buttonClass} onclick={() => retry.showAnswer()}>
 		Show the answer
 	</button>
 {/if}
-{#if retry.phase !== 'finished'}
+{#if onback && retry.phase !== 'finished'}
 	<button type="button" class={buttonClass} onclick={onback}>Back to {origin}</button>
 {/if}

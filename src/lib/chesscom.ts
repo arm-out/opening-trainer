@@ -1,5 +1,6 @@
 import type { Color } from 'chessops/types';
 import { type Opening, parseOpening } from '#lib/opening.ts';
+import { type Clocks, parseClocks } from '#lib/pace.ts';
 
 const API = 'https://api.chess.com/pub/player';
 /** How many games to get, and to keep the reviews of. */
@@ -31,6 +32,8 @@ export interface Game {
 	opponent: string;
 	result: 'won' | 'lost' | 'drew';
 	endedAt: Date;
+	/** Missing from daily games. */
+	clocks?: Clocks;
 }
 
 /** A game of which only the opening matters. */
@@ -68,6 +71,8 @@ interface ApiGame {
 	rules: string;
 	rated?: boolean;
 	time_class?: string;
+	/** Like "180+2", in seconds. */
+	time_control?: string;
 	/** In seconds. */
 	end_time: number;
 	white: ApiPlayer;
@@ -159,13 +164,14 @@ export function latestGames(games: ApiGame[], username: string, limit: number): 
 		if (game.rules !== 'chess' || !game.pgn) continue;
 		const opening = parseOpening(game.pgn);
 		if (!opening || opening.lines.length === 0) continue;
-		found.push({ ...summarize(game, username), opening });
+		const clocks = parseClocks(game.pgn, game.time_control, opening.lines[0].length);
+		found.push({ ...summarize(game, username), opening, clocks });
 	}
 	return found;
 }
 
 /** What a game was from the player's side. */
-function summarize(game: ApiGame, username: string): Omit<Game, 'opening'> {
+function summarize(game: ApiGame, username: string): Omit<Game, 'opening' | 'clocks'> {
 	const side = sideOf(game, username);
 	const opponent = game[side === 'white' ? 'black' : 'white'];
 	return {

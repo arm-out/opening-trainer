@@ -3,8 +3,9 @@
 	import ScoreBadge from '#lib/components/ScoreBadge.svelte';
 	import type { GameReview } from '#lib/game-review.svelte.ts';
 	import { describePurpose, explain, praise } from '#lib/explain.ts';
+	import TimeSpent from '#lib/components/TimeSpent.svelte';
 	import { toMoveText } from '#lib/opening.ts';
-	import { hasBetterMove } from '#lib/review.ts';
+	import { hasBetterMove, isMistake } from '#lib/review.ts';
 
 	let { review }: { review: GameReview } = $props();
 
@@ -57,6 +58,11 @@
 					{/if}
 				</span>
 			</p>
+			{#if review.time}
+				<div class="mt-1">
+					<TimeSpent time={review.time} mistake={isMistake(verdict.label)} />
+				</div>
+			{/if}
 			{#if reason}
 				<p class="mt-2">{explain(reason, lastMove.color, { user: review.game.side })}</p>
 			{/if}

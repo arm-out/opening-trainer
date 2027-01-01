@@ -1,5 +1,6 @@
 <script lang="ts">
 	import MoveRating from '#lib/components/MoveRating.svelte';
+	import TimeSpent from '#lib/components/TimeSpent.svelte';
 	import { describeBest, explain } from '#lib/explain.ts';
 	import { toMoveText } from '#lib/opening.ts';
 	import type { Retry } from '#lib/retry.svelte.ts';
@@ -27,15 +28,21 @@
 >
 	<header class="flex h-12 items-center justify-between border-b-[0.5px] border-white/25 px-3">
 		<h2 class="text-white">{title ?? 'Find a better move'}</h2>
-		<span class="text-xs text-white/40 tabular-nums">{retry.number} of {retry.total}</span>
+		<span class="text-xs text-white/40 tabular-nums">
+			{retry.repeats ? `${retry.left} left` : `${retry.number} of ${retry.total}`}
+		</span>
 	</header>
 	<div aria-live="polite" class="min-h-32 space-y-2 p-3">
 		{#if phase === 'finished'}
-			<p class="text-white">You found {score.found} of {score.tried}.</p>
+			<p class="text-white">
+				You found {score.found} of {score.tried}{retry.repeats ? ' at the first try' : ''}.
+			</p>
 			<p>
-				{score.found === score.tried
-					? "That's all of them."
-					: 'You can retry them as often as you like.'}
+				{retry.repeats
+					? 'They come back after a while, sooner if you missed them.'
+					: score.found === score.tried
+						? "That's all of them."
+						: 'You can retry them as often as you like.'}
 			</p>
 		{:else if phase === 'shown'}
 			<p>
@@ -75,12 +82,18 @@
 					<MoveRating move={played.move} label={played.verdict.label} />
 				</p>
 			{/if}
+			{#if retry.time}
+				<TimeSpent time={retry.time} mistake />
+			{/if}
 			{#if retry.note}
 				<p>{retry.note}</p>
 			{/if}
 			{#if retry.error}
 				<p role="alert" class="text-red-300">{retry.error}</p>
 			{/if}
+		{/if}
+		{#if retry.repeats && retry.missed && (phase === 'found' || phase === 'shown')}
+			<p class="text-xs text-white/40">You'll get this one again at the end.</p>
 		{/if}
 	</div>
 </section>

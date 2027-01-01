@@ -1,5 +1,6 @@
 import type { SquareName } from 'chessops/types';
 import type { Game } from '#lib/chesscom.ts';
+import { timeOf } from '#lib/pace.ts';
 import type { Found } from '#lib/patterns.ts';
 import { Retry } from '#lib/retry.svelte.ts';
 import { hasBetterMove } from '#lib/review.ts';
@@ -34,7 +35,9 @@ export class Practice {
 				const evaluations = savedReviews.get(url)?.evaluations;
 				if (!game || evaluations?.length !== game.opening.lines[0].length + 1) return [];
 				const source = toReviewedGame(game, evaluations, ply);
-				return hasBetterMove(source.verdicts[ply]?.label) ? [{ source, ply, note }] : [];
+				return hasBetterMove(source.verdicts[ply]?.label)
+					? [{ source, ply, note, time: timeOf(game.clocks, ply) }]
+					: [];
 			});
 		this.retry = new Retry(picked, 0, onclose);
 	}

@@ -10,8 +10,10 @@ import type { Evaluation } from '#lib/engine.ts';
 import { evaluateGame } from '#lib/evaluate-game.ts';
 import { mergeMoves, type MoveTree } from '#lib/explorer.ts';
 import { iconShape, squareColor } from '#lib/labels.ts';
+import { mistakes } from '#lib/mistakes.svelte.ts';
 import { moveBetween, toMoves } from '#lib/moves.ts';
 import { type OpeningMove, parseOpening } from '#lib/opening.ts';
+import { timeOf } from '#lib/pace.ts';
 import { checkPrep, departureShapes, optionFor, type PrepCheck } from '#lib/prep.ts';
 import type { Repertoire } from '#lib/repertoire.ts';
 import type { ReviewedGame } from '#lib/reviewed-game.ts';
@@ -186,6 +188,11 @@ export class GameReview implements ReviewedGame {
 		return this.trying ? undefined : this.#verdicts[this.#ply - 1];
 	}
 
+	/** How long the last move took, if it was played in the game. */
+	get time() {
+		return this.trying ? undefined : timeOf(this.game.clocks, this.#ply - 1);
+	}
+
 	/** The deepest evaluation there is of the position on the board. */
 	get evaluation(): Evaluation | undefined {
 		const known = this.trying ? undefined : this.#evaluations[this.#ply];
@@ -336,7 +343,7 @@ export class GameReview implements ReviewedGame {
 	startRetry(first = 0) {
 		const { mistakes } = this;
 		this.#retry = new Retry(
-			mistakes.map((ply) => ({ source: this, ply })),
+			mistakes.map((ply) => ({ source: this, ply, time: timeOf(this.game.clocks, ply) })),
 			Math.max(mistakes.indexOf(first), 0),
 			() => this.stopRetry()
 		);
@@ -477,6 +484,7 @@ export class GameReview implements ReviewedGame {
 		if (evaluations.length <= this.moves.length) return;
 		savedReviews.save(this.game, { evaluations, accuracy: this.accuracy.own });
 		digests.save(this.game, evaluations, this.#verdicts);
+		mistakes.save(this.game, evaluations, this.#verdicts);
 	}
 
 	#judge(ply: number) {
