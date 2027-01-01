@@ -4,11 +4,11 @@ import type { SquareName } from 'chessops/types';
 import { makeUci } from 'chessops/util';
 import type { Evaluation } from '#lib/engine.ts';
 import { evaluateGame } from '#lib/evaluate-game.ts';
-import type { GameReview } from '#lib/game-review.svelte.ts';
 import { iconShape } from '#lib/labels.ts';
 import { moveBetween } from '#lib/moves.ts';
 import type { OpeningMove } from '#lib/opening.ts';
 import { hasBetterMove, judge, type Verdict } from '#lib/review.ts';
+import type { ReviewedGame } from '#lib/reviewed-game.ts';
 import { playSound } from '#lib/sound.ts';
 import type { BoardView } from '#lib/trainer.svelte.ts';
 
@@ -31,11 +31,19 @@ interface Guess {
 	repeated: boolean;
 }
 
-/** Goes back to the user's mistakes in a game to find better moves. */
+/** A move to find something better than. */
+export interface RetryStep {
+	source: ReviewedGame;
+	/** The index of the move in the game. */
+	ply: number;
+	/** Something to say about it before the user has tried. */
+	note?: string;
+}
+
+/** Goes back to the user's mistakes to find better moves. */
 export class Retry {
-	readonly #review: GameReview;
-	/** Which of the game's moves to retry. */
-	readonly #mistakes: number[];
+	readonly #steps: RetryStep[];
+	readonly #onclose: () => void;
 	readonly #first: number;
 	#request = new AbortController();
 	#index = $state(0);
@@ -44,12 +52,12 @@ export class Retry {
 	#found = $state(0);
 	#error = $state('');
 
-	/** Starts at one of the mistakes and goes on to the later ones. */
-	constructor(review: GameReview, first: number) {
-		this.#review = review;
-		this.#mistakes = review.mistakes;
-		this.#index = Math.max(this.#mistakes.indexOf(first), 0);
-		this.#first = this.#index;
+	/** Starts at one of the steps and goes on to the later ones. */
+	constructor(steps: RetryStep[], first: number, onclose: () => void) {
+		this.#steps = steps;
+		this.#onclose = onclose;
+		this.#index = first;
+		this.#first = first;
 	}
 
 	stop() {
@@ -74,7 +82,7 @@ export class Retry {
 	}
 
 	get total() {
-		return this.#mistakes.length;
+		return this.#steps.length;
 	}
 
 	/** How many were found, out of the ones that were tried. */
@@ -84,7 +92,23 @@ export class Retry {
 
 	/** The index of the move in the game. */
 	get ply() {
-		return this.#mistakes[this.#index];
+		return this.#step.ply;
+	}
+
+	get note() {
+		return this.#step.note;
+	}
+
+	get game() {
+		return this.#review.game;
+	}
+
+	get #step() {
+		return this.#steps[this.#index];
+	}
+
+	get #review() {
+		return this.#step.source;
 	}
 
 	get played() {
@@ -157,7 +181,7 @@ export class Retry {
 
 	next() {
 		if (!this.waiting) return;
-		if (this.#phase === 'finished') this.#review.stopRetry();
+		if (this.#phase === 'finished') this.#onclose();
 		else if (this.number === this.total) this.#phase = 'finished';
 		else {
 			this.#index += 1;

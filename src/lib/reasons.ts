@@ -9,6 +9,7 @@ import { type OpeningMove, playMove } from '#lib/opening.ts';
 import {
 	attacksFrom,
 	isBackRankMate,
+	type Tactic,
 	takenBy,
 	type Target,
 	type Win,
@@ -195,6 +196,28 @@ export function findPurpose(
 		answer.to === first.to &&
 		valueOf(taken) === valueOf(role);
 	return isTrade ? { type: 'trades', gives: role, takes: taken } : undefined;
+}
+
+/** A mate that takes longer than this is found by playing well, not by spotting it. */
+const MAX_MATE = 4;
+
+export type Chance = Pick<Tactic, 'targets'> & { type: Tactic['type'] | 'mate' };
+
+/** The tactic that the best move starts right away, if it wins something by one. */
+export function findChance(
+	before: Position,
+	best: EngineLine,
+	previous: Target | undefined
+): Chance | undefined {
+	if ('mate' in best.score && best.score.mate > 0) {
+		return best.score.mate <= MAX_MATE ? { type: 'mate', targets: [] } : undefined;
+	}
+	const line = toMoves(before, best.moves.slice(0, MAX_LINE));
+	const [first] = line;
+	// Taking back is hardly a tactic.
+	if (!first || givenFor(first, previous).length > 0) return undefined;
+	const win = winIn(before, line);
+	return isWorthMentioning(win) && win.tactic?.index === 0 ? win.tactic : undefined;
 }
 
 /** How a move saves a piece, preferably the one that was lost instead. */

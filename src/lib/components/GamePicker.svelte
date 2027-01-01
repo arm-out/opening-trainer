@@ -7,13 +7,17 @@
 	interface Props {
 		recent: RecentGames;
 		selected: Game | undefined;
+		/** Whether the patterns are open instead of a game. */
+		showsPatterns: boolean;
 		onselect: (game: Game) => void;
+		onpatterns: () => void;
 		onexplore: () => void;
 		ongaps: () => void;
 		onclose: () => void;
 	}
 
-	let { recent, selected, onselect, onexplore, ongaps, onclose }: Props = $props();
+	let { recent, selected, showsPatterns, onselect, onpatterns, onexplore, ongaps, onclose }: Props =
+		$props();
 
 	// Updating the list makes new objects for the same games.
 	const isSelected = ({ url }: Game) => url === selected?.url;
@@ -115,6 +119,29 @@
 	>
 		{recent.error}
 	</p>
+
+	{#if recent.games.length > 0}
+		<button
+			type="button"
+			aria-pressed={showsPatterns}
+			class="flex cursor-pointer items-center gap-2 border-b-[0.5px] border-white/25 px-3 py-2.5 text-left text-sm hover:text-white focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60 aria-pressed:bg-white/5 aria-pressed:text-white"
+			onclick={onpatterns}
+		>
+			<svg
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="1.25"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				class="size-4 shrink-0"
+				aria-hidden="true"
+			>
+				<path d="M4 20V4M4 20h16M8 15l4-5 3 3 5-7" />
+			</svg>
+			Patterns and progress
+		</button>
+	{/if}
 
 	<div class="min-h-0 flex-1 overflow-y-auto pb-2">
 		<h3 class="truncate px-3 pt-3 pb-1 text-xs text-white/40">{recent.username}</h3>

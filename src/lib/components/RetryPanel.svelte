@@ -4,7 +4,8 @@
 	import { toMoveText } from '#lib/opening.ts';
 	import type { Retry } from '#lib/retry.svelte.ts';
 
-	let { retry }: { retry: Retry } = $props();
+	/** With a title it goes through several games. */
+	let { retry, title }: { retry: Retry; title?: string } = $props();
 
 	const { phase, guess, played, better, score } = $derived(retry);
 
@@ -25,7 +26,7 @@
 	class="shrink-0 border-[0.5px] border-white/25 text-sm text-white/70"
 >
 	<header class="flex h-12 items-center justify-between border-b-[0.5px] border-white/25 px-3">
-		<h2 class="text-white">Find a better move</h2>
+		<h2 class="text-white">{title ?? 'Find a better move'}</h2>
 		<span class="text-xs text-white/40 tabular-nums">{retry.number} of {retry.total}</span>
 	</header>
 	<div aria-live="polite" class="min-h-32 space-y-2 p-3">
@@ -63,14 +64,19 @@
 						})}
 					</p>
 				{/if}
-				<p>{guess.repeated ? "That's what you played in the game. Try again." : 'Try again.'}</p>
+				<p>
+					{guess.repeated ? "That's what you played in the game. Try again." : 'Try again.'}
+				</p>
 			{/if}
 		{:else}
-			<p>In the game you played</p>
+			<p>{title ? `Against ${retry.game.opponent} you played` : 'In the game you played'}</p>
 			{#if played.verdict}
 				<p class="flex h-5 items-center gap-2">
 					<MoveRating move={played.move} label={played.verdict.label} />
 				</p>
+			{/if}
+			{#if retry.note}
+				<p>{retry.note}</p>
 			{/if}
 			{#if retry.error}
 				<p role="alert" class="text-red-300">{retry.error}</p>

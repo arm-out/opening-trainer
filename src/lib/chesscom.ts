@@ -20,6 +20,10 @@ export class ChessComError extends Error {
 
 export interface Game {
 	url: string;
+	/** Whose game it is, in lower case. */
+	player: string;
+	/** Like "blitz" or "rapid". */
+	speed: string;
 	/** The moves, as an opening with a single line. */
 	opening: Opening;
 	/** The side the player had. */
@@ -47,6 +51,7 @@ interface ApiGame {
 	url: string;
 	pgn?: string;
 	rules: string;
+	time_class?: string;
 	/** In seconds. */
 	end_time: number;
 	white: { username: string; result: string };
@@ -132,6 +137,8 @@ function summarize(game: ApiGame, username: string): Omit<Game, 'opening'> {
 	const opponent = game[side === 'white' ? 'black' : 'white'];
 	return {
 		url: game.url,
+		player: username.toLowerCase(),
+		speed: game.time_class ?? '',
 		side,
 		opponent: opponent.username,
 		result: resultOf(game[side].result, opponent.result),

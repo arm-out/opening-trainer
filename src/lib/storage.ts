@@ -1,3 +1,4 @@
+import type { Digest } from '#lib/patterns.ts';
 import type { SavedReview } from '#lib/saved-reviews.svelte.ts';
 import type { Study } from '#lib/repertoire.ts';
 import type { History, Review } from '#lib/schedule.ts';
@@ -8,6 +9,7 @@ export const HISTORY_KEY = 'opening-trainer:reviews';
 const SELECTED_KEY = 'opening-trainer:selected';
 const USERNAME_KEY = 'opening-trainer:chess-com';
 const GAME_REVIEWS_KEY = 'opening-trainer:game-reviews';
+const DIGESTS_KEY = 'opening-trainer:game-digests';
 
 const progressKey = (chapterId: string) => `opening-trainer:progress:${chapterId}`;
 
@@ -83,6 +85,27 @@ export function saveGameReviews(version: string, reviews: Record<string, SavedRe
 	}
 }
 
+/** What's left of every reviewed game, by its URL. */
+export function loadDigests(): Record<string, Digest> {
+	try {
+		const saved: unknown = JSON.parse(localStorage.getItem(DIGESTS_KEY) ?? '{}');
+		if (typeof saved !== 'object' || saved === null) return {};
+		return Object.fromEntries(
+			Object.entries(saved).filter((entry): entry is [string, Digest] => isDigest(entry[1]))
+		);
+	} catch {
+		return {};
+	}
+}
+
+export function saveDigests(digests: Record<string, Digest>) {
+	try {
+		localStorage.setItem(DIGESTS_KEY, JSON.stringify(digests));
+	} catch {
+		// The patterns are only there until the page is closed.
+	}
+}
+
 /** Where the drill of a chapter was left. */
 export function loadProgress(chapterId: string): Progress | undefined {
 	try {
@@ -146,6 +169,20 @@ function isProgress(value: unknown): value is Progress {
 		typeof value.failed === 'boolean' &&
 		'reviewing' in value &&
 		typeof value.reviewing === 'boolean'
+	);
+}
+
+function isDigest(value: unknown): value is Digest {
+	return (
+		hasStrings(value, 'player', 'speed') &&
+		'endedAt' in value &&
+		Number.isInteger(value.endedAt) &&
+		'moveCount' in value &&
+		Number.isInteger(value.moveCount) &&
+		'mistakeCount' in value &&
+		Number.isInteger(value.mistakeCount) &&
+		'moments' in value &&
+		Array.isArray(value.moments)
 	);
 }
 

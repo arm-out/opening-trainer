@@ -1,4 +1,4 @@
-import { MAX_GAMES } from '#lib/chesscom.ts';
+import { type Game, MAX_GAMES } from '#lib/chesscom.ts';
 import type { Evaluation } from '#lib/engine.ts';
 import { MAX_LINE } from '#lib/reasons.ts';
 import { VERSION } from '#lib/stockfish.ts';
@@ -25,6 +25,8 @@ export interface SavedReview {
 	evaluations: ReviewEvaluation[];
 	/** How precisely the user played, from 0 to 100. */
 	accuracy: number | undefined;
+	/** In milliseconds. Missing from older reviews. */
+	endedAt?: number;
 }
 
 /** Keeps the evaluations of games that were reviewed, in local storage. */
@@ -35,16 +37,19 @@ class SavedReviews {
 		return this.#reviews[url];
 	}
 
-	save(url: string, { evaluations, accuracy }: SavedReview) {
+	/** Makes room by letting go of the oldest game. */
+	save({ url, endedAt }: Game, { evaluations, accuracy }: SavedReview) {
 		const shortened = evaluations.map(({ depth, lines, rechecked }) => ({
 			depth,
 			rechecked,
 			lines: lines.map(({ score, moves }) => ({ score, moves: moves.slice(0, MAX_LINE) }))
 		}));
-		const others = Object.entries(this.#reviews).filter(([other]) => other !== url);
+		const others = Object.entries(this.#reviews)
+			.filter(([other]) => other !== url)
+			.sort(([, a], [, b]) => (a.endedAt ?? 0) - (b.endedAt ?? 0));
 		this.#reviews = Object.fromEntries([
 			...others.slice(1 - MAX_GAMES),
-			[url, { evaluations: shortened, accuracy }]
+			[url, { evaluations: shortened, accuracy, endedAt: endedAt.getTime() }]
 		]);
 		saveGameReviews(SAVED_VERSION, this.#reviews);
 	}

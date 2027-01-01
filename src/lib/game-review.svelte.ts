@@ -5,6 +5,7 @@ import { makeFen } from 'chessops/fen';
 import type { SquareName } from 'chessops/types';
 import { makeUci, opposite } from 'chessops/util';
 import type { Game } from '#lib/chesscom.ts';
+import { digests } from '#lib/digests.svelte.ts';
 import type { Evaluation } from '#lib/engine.ts';
 import { evaluateGame } from '#lib/evaluate-game.ts';
 import { mergeMoves, type MoveTree } from '#lib/explorer.ts';
@@ -13,6 +14,7 @@ import { moveBetween, toMoves } from '#lib/moves.ts';
 import { type OpeningMove, parseOpening } from '#lib/opening.ts';
 import { checkPrep, departureShapes, optionFor, type PrepCheck } from '#lib/prep.ts';
 import type { Repertoire } from '#lib/repertoire.ts';
+import type { ReviewedGame } from '#lib/reviewed-game.ts';
 import { Retry } from '#lib/retry.svelte.ts';
 import {
 	accuracyOf,
@@ -49,7 +51,7 @@ const targetShapes = ({ aim, brush }: ShownLine): DrawShape[] =>
 	aim?.targets.map(({ square }) => ({ orig: square, brush })) ?? [];
 
 /** Steps through a game with the verdict on every move, and lets the user try other moves. */
-export class GameReview {
+export class GameReview implements ReviewedGame {
 	readonly game: Game;
 	readonly moves: OpeningMove[];
 	readonly prep: PrepCheck;
@@ -331,7 +333,12 @@ export class GameReview {
 	}
 
 	startRetry(first = 0) {
-		this.#retry = new Retry(this, first);
+		const { mistakes } = this;
+		this.#retry = new Retry(
+			mistakes.map((ply) => ({ source: this, ply })),
+			Math.max(mistakes.indexOf(first), 0),
+			() => this.stopRetry()
+		);
 	}
 
 	/** Goes back to where the game was. */
@@ -467,7 +474,8 @@ export class GameReview {
 	#save() {
 		const evaluations = this.#evaluations.filter((evaluation) => evaluation !== undefined);
 		if (evaluations.length <= this.moves.length) return;
-		savedReviews.save(this.game.url, { evaluations, accuracy: this.accuracy.own });
+		savedReviews.save(this.game, { evaluations, accuracy: this.accuracy.own });
+		digests.save(this.game, evaluations, this.#verdicts);
 	}
 
 	#judge(ply: number) {

@@ -51,7 +51,7 @@ export const hasBetterMove = (label: Label | undefined) =>
 
 /** The most a move can lose to still get its label, in percentage points of winning chances. */
 const EXCELLENT = 2;
-const GOOD = 5;
+export const GOOD = 5;
 const INACCURACY = 10;
 const MISTAKE = 20;
 
@@ -98,7 +98,7 @@ export function finalEvaluation(position: Position): Evaluation | undefined {
 export const toUci = ({ from, to, move }: OpeningMove) =>
 	from + to + (move.promotion ? (move.promotion === 'knight' ? 'n' : move.promotion[0]) : '');
 
-interface Context {
+export interface Context {
 	start: Position;
 	moves: OpeningMove[];
 	/** One for the start and one after each move. They can come in any order. */
@@ -225,7 +225,10 @@ function captured(before: Position, { move }: OpeningMove): number {
 }
 
 /** What the opponent took just before, and where. */
-function takenBefore({ start, moves }: Context, ply: number): Target | undefined {
+export function takenBefore(
+	{ start, moves }: Pick<Context, 'start' | 'moves'>,
+	ply: number
+): Target | undefined {
 	const previous = moves[ply - 1];
 	const role = previous && takenBy(moves[ply - 2]?.after ?? start, previous);
 	return role && { role, square: previous.to };
