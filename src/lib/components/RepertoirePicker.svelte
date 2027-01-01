@@ -32,21 +32,22 @@
 	let deleting = $state(false);
 	let markedIds = $state<string[]>([]);
 
-	// One list across every study. The study name stays available for the tooltip.
-	const chapters = $derived(
-		studies.flatMap((study) =>
-			study.chapters.map((chapter) => {
+	const groups = $derived(
+		studies.map(({ id, name, chapters }) => ({
+			id,
+			name,
+			chapters: chapters.map((chapter) => {
 				const opening = parseOpening(chapter.pgn);
 				return {
 					...chapter,
-					study: study.name,
 					opening,
 					due: opening ? schedule.dueCount(opening) : 0,
 					new: opening ? schedule.newCount(opening) : 0
 				};
 			})
-		)
+		}))
 	);
+	const chapters = $derived(groups.flatMap((group) => group.chapters));
 	const openings = $derived(chapters.flatMap(({ opening }) => opening ?? []));
 	const due = $derived(schedule.dueCount(...openings));
 	const daysUntilDue = $derived(schedule.daysUntilDue(...openings));
@@ -182,50 +183,57 @@
 	{#if chapters.length === 0}
 		<p class="p-3 text-sm text-white/50">No repertoires yet.</p>
 	{:else}
-		<ul bind:this={list} class="min-h-0 flex-1 overflow-y-auto">
-			{#each chapters as chapter (chapter.id)}
-				<li title={`${chapter.name} (${chapter.study})`}>
-					{#if deleting}
-						<label
-							class="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:text-white has-checked:bg-white/5 has-checked:text-red-300 has-focus-visible:outline-1 has-focus-visible:-outline-offset-1 has-focus-visible:outline-white/60"
-						>
-							<input
-								type="checkbox"
-								value={chapter.id}
-								bind:group={markedIds}
-								class="size-3.5 shrink-0 cursor-pointer appearance-none border-[0.5px] border-white/50 outline-none checked:border-red-300 checked:bg-red-300"
-							/>
-							<span class="truncate">{chapter.name}</span>
-						</label>
-					{:else}
-						<button
-							type="button"
-							aria-pressed={chapter.id === selectedId}
-							class="flex w-full cursor-pointer items-baseline gap-3 px-3 py-2 text-left text-sm hover:text-white focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60 aria-pressed:bg-white/5 aria-pressed:text-white"
-							onclick={() => (selectedId = chapter.id)}
-						>
-							<span class="flex-1 truncate">{chapter.name}</span>
-							{#if chapter.due > 0}
-								<span
-									class="text-xs text-amber-200 tabular-nums"
-									title={`${count(chapter.due, 'move')} to review`}
+		<div bind:this={list} class="min-h-0 flex-1 overflow-y-auto pb-2">
+			{#each groups as group (group.id)}
+				<h3 class="truncate px-3 pt-3 pb-1 text-xs text-white/40" title={group.name}>
+					{group.name}
+				</h3>
+				<ul>
+					{#each group.chapters as chapter (chapter.id)}
+						<li title={chapter.name}>
+							{#if deleting}
+								<label
+									class="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:text-white has-checked:bg-white/5 has-checked:text-red-300 has-focus-visible:outline-1 has-focus-visible:-outline-offset-1 has-focus-visible:outline-white/60"
 								>
-									{chapter.due} due
-								</span>
-							{/if}
-							{#if chapter.new > 0}
-								<span
-									class="text-xs text-white/40 tabular-nums"
-									title={`${count(chapter.new, 'move')} not played yet`}
+									<input
+										type="checkbox"
+										value={chapter.id}
+										bind:group={markedIds}
+										class="size-3.5 shrink-0 cursor-pointer appearance-none border-[0.5px] border-white/50 outline-none checked:border-red-300 checked:bg-red-300"
+									/>
+									<span class="truncate">{chapter.name}</span>
+								</label>
+							{:else}
+								<button
+									type="button"
+									aria-pressed={chapter.id === selectedId}
+									class="flex w-full cursor-pointer items-baseline gap-3 px-3 py-2 text-left text-sm hover:text-white focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60 aria-pressed:bg-white/5 aria-pressed:text-white"
+									onclick={() => (selectedId = chapter.id)}
 								>
-									{chapter.new} new
-								</span>
+									<span class="flex-1 truncate">{chapter.name}</span>
+									{#if chapter.due > 0}
+										<span
+											class="text-xs text-amber-200 tabular-nums"
+											title={`${count(chapter.due, 'move')} to review`}
+										>
+											{chapter.due} due
+										</span>
+									{/if}
+									{#if chapter.new > 0}
+										<span
+											class="text-xs text-white/40 tabular-nums"
+											title={`${count(chapter.new, 'move')} not played yet`}
+										>
+											{chapter.new} new
+										</span>
+									{/if}
+								</button>
 							{/if}
-						</button>
-					{/if}
-				</li>
+						</li>
+					{/each}
+				</ul>
 			{/each}
-		</ul>
+		</div>
 
 		{#if deleting}
 			<!-- Sticky so it stays reachable on phones, where the list runs past the screen. -->
