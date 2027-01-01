@@ -22,11 +22,8 @@
 		accuracy === undefined || !review.done ? '…' : `${accuracy.toFixed(1)}%`;
 </script>
 
-<section
-	aria-label="Summary"
-	class="shrink-0 border-[0.5px] border-white/25 p-3 text-sm text-white/70"
->
-	<table class="w-full table-fixed tabular-nums">
+<section aria-label="Summary" class="shrink-0 border-[0.5px] border-white/25 text-sm text-white/70">
+	<table class="m-3 w-[calc(100%-1.5rem)] table-fixed tabular-nums">
 		<thead class="text-xs text-white/40">
 			<tr>
 				<td class="w-2/5"></td>
@@ -55,4 +52,15 @@
 			{/each}
 		</tbody>
 	</table>
+	{#if review.done && review.mistakes.length > 0}
+		<button
+			type="button"
+			class="w-full cursor-pointer border-t-[0.5px] border-white/25 px-3 py-2 text-left text-amber-200 hover:bg-white/5 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60"
+			onclick={() => review.startRetry()}
+		>
+			Retry {review.mistakes.length === 1
+				? 'your mistake'
+				: `your ${review.mistakes.length} mistakes`}
+		</button>
+	{/if}
 </section>

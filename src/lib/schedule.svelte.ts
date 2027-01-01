@@ -1,5 +1,14 @@
 import type { Opening } from '#lib/opening.ts';
-import { addReview, dayOf, dueDaysOf, forget, type History, linesToStudy } from '#lib/schedule.ts';
+import {
+	addMiss,
+	addReview,
+	dayOf,
+	dueDay,
+	dueDaysOf,
+	forget,
+	type History,
+	linesToStudy
+} from '#lib/schedule.ts';
 import { loadHistory, saveHistory } from '#lib/storage.ts';
 
 /** When each move is due for review, kept in sync with local storage. */
@@ -25,6 +34,19 @@ class Schedule {
 	record(key: string, right: boolean) {
 		this.refresh();
 		this.#save(addReview(this.#history, key, this.#today, right));
+	}
+
+	/** Makes moves due that were forgotten in a game, unless they were reviewed since. */
+	recordMisses(keys: string[], playedAt: Date) {
+		this.refresh();
+		const playedOn = dayOf(playedAt);
+		this.#save(
+			keys.reduce((history, key) => addMiss(history, key, playedOn, this.#today), this.#history)
+		);
+	}
+
+	isDue(key: string): boolean {
+		return (dueDay(this.#history[key]) ?? Infinity) <= this.#today;
 	}
 
 	forget(opening: Opening) {

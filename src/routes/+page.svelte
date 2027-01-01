@@ -4,6 +4,7 @@
 	import AddStudyDialog from '#lib/components/AddStudyDialog.svelte';
 	import Board from '#lib/components/Board.svelte';
 	import EngineLines from '#lib/components/EngineLines.svelte';
+	import EvaluationBar from '#lib/components/EvaluationBar.svelte';
 	import ExplorerMoves from '#lib/components/ExplorerMoves.svelte';
 	import ExplorerStatus from '#lib/components/ExplorerStatus.svelte';
 	import GamePicker from '#lib/components/GamePicker.svelte';
@@ -13,13 +14,14 @@
 	import PlayerDialog from '#lib/components/PlayerDialog.svelte';
 	import PrepVerdict from '#lib/components/PrepVerdict.svelte';
 	import RepertoirePicker from '#lib/components/RepertoirePicker.svelte';
+	import RetryPanel from '#lib/components/RetryPanel.svelte';
 	import ReviewSummary from '#lib/components/ReviewSummary.svelte';
 	import TrainingProgress from '#lib/components/TrainingProgress.svelte';
 	import { Explorer } from '#lib/explorer.svelte.ts';
 	import { mergeMoves, type MoveOption } from '#lib/explorer.ts';
 	import { GameReview } from '#lib/game-review.svelte.ts';
 	import { Library } from '#lib/library.svelte.ts';
-	import { type OpeningMove, parseOpening } from '#lib/opening.ts';
+	import { parseOpening } from '#lib/opening.ts';
 	import { RecentGames } from '#lib/recent-games.svelte.ts';
 	import type { Study } from '#lib/repertoire.ts';
 	import { schedule } from '#lib/schedule.svelte.ts';
@@ -91,7 +93,7 @@
 			})
 	);
 	const waiting = $derived(
-		(gameReview && !gameReview.atEnd && !gameReview.trying) ||
+		gameReview?.waiting ||
 			trainer?.phase === 'line-end' ||
 			(session.mode === 'review' && trainer?.phase === 'finished' && nextToReview !== undefined)
 	);
@@ -111,12 +113,13 @@
 		}
 	}
 
-	/** Compares a game with the chapters for the side it was played from. */
 	function openGame(game: Game) {
-		const chapters = library.studies
-			.flatMap(({ chapters }) => chapters)
-			.filter(({ pgn }) => parseOpening(pgn)?.side === game.side);
-		detour = new GameReview(game, mergeMoves(chapters));
+		const review = new GameReview(
+			game,
+			library.studies.flatMap(({ chapters }) => chapters)
+		);
+		schedule.recordMisses(review.forgotten, game.endedAt);
+		detour = review;
 	}
 
 	function switchTo(mode: Mode) {
@@ -132,7 +135,7 @@
 	}
 
 	function advance() {
-		if (gameReview) gameReview.browse(1);
+		if (gameReview) gameReview.advance();
 		else if (trainer?.phase === 'finished') startReview();
 		else trainer?.nextLine();
 	}
@@ -256,10 +259,17 @@
 				<MoveNotation moveText={line.moveText} analysisUrl={line.analysisUrl} />
 			{/if}
 		</div>
-		<Board
-			view={player?.view ?? emptyBoard}
-			onmove={(from: SquareName, to: SquareName) => (detour ?? trainer)?.play(from, to)}
-		/>
+		<div class="relative">
+			<Board
+				view={player?.view ?? emptyBoard}
+				onmove={(from: SquareName, to: SquareName) => (detour ?? trainer)?.play(from, to)}
+			/>
+			{#if gameReview}
+				{#key gameReview}
+					<EvaluationBar review={gameReview} />
+				{/key}
+			{/if}
+		</div>
 		<div class="mt-3 min-h-15">
 			{#if explorer}
 				<ExplorerStatus {explorer} ondone={() => switchTo(session.mode)} />
@@ -287,14 +297,11 @@
 		<div
 			class="flex flex-col gap-4 lg:mt-7 lg:max-h-(--board-size) lg:w-full lg:max-w-72 lg:overflow-y-auto"
 		>
-			{#if gameReview}
+			{#if gameReview?.retry}
+				<RetryPanel retry={gameReview.retry} />
+			{:else if gameReview}
 				{#if gameReview.started}
-					<EngineLines
-						position={gameReview.position}
-						known={gameReview.evaluation}
-						active={gameReview.done || gameReview.trying}
-						onchoose={(moves: OpeningMove[]) => gameReview?.choose(moves)}
-					/>
+					<EngineLines review={gameReview} />
 				{/if}
 				<PrepVerdict review={gameReview} />
 				{#if !gameReview.started || (gameReview.atEnd && !gameReview.trying)}

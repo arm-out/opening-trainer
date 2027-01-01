@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Evaluation, Score } from '#lib/engine.ts';
 import { parseOpening } from '#lib/opening.ts';
-import { accuracyOf, finalEvaluation, judge, toUci, winningChances } from '#lib/review.ts';
+import {
+	accuracyOf,
+	finalEvaluation,
+	judge,
+	toUci,
+	whiteChances,
+	winningChances
+} from '#lib/review.ts';
 
 /** One score per move that's best, next best and so on, for the side to move. */
 const evaluation = (...lines: [number | Score, string?][]): Evaluation => ({
@@ -38,6 +45,14 @@ describe('winningChances', () => {
 		expect(winningChances({ cp: 100 })).toBeCloseTo(59.1, 1);
 		expect(winningChances({ cp: 900 }) - winningChances({ cp: 600 })).toBeLessThan(10);
 		expect([{ mate: 3 }, { mate: -3 }, { mate: 0 }].map(winningChances)).toEqual([100, 0, 0]);
+	});
+});
+
+describe('whiteChances', () => {
+	it('turns the score around when Black is to move', () => {
+		expect(whiteChances({ cp: 200 }, 'white')).toBeGreaterThan(60);
+		expect(whiteChances({ cp: 200 }, 'black')).toBeLessThan(40);
+		expect(whiteChances({ mate: 0 }, 'black')).toBe(100);
 	});
 });
 

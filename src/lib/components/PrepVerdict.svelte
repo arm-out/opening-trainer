@@ -1,10 +1,13 @@
 <script lang="ts">
 	import type { GameReview } from '#lib/game-review.svelte.ts';
+	import { schedule } from '#lib/schedule.svelte.ts';
 
 	let { review }: { review: GameReview } = $props();
 
 	const { game, prep, chapters } = $derived(review);
 	const or = new Intl.ListFormat('en', { type: 'disjunction' });
+
+	const due = $derived(review.forgotten.some((key) => schedule.isDue(key)));
 
 	const verdict = $derived.by(() => {
 		const { outcome, departure, expected } = prep;
@@ -33,6 +36,11 @@
 			<p class={prep.outcome === 'mistake' ? 'text-red-300' : 'text-white'}>{verdict}</p>
 			{#if chapters.length > 0}
 				<p class="mt-1 text-xs text-white/40">Following {chapters.join(', ')}</p>
+			{/if}
+			{#if review.forgotten.length > 0}
+				<p class={['mt-2 text-xs', due ? 'text-amber-200' : 'text-white/40']}>
+					{due ? 'Added to your reviews for today' : "You've reviewed this since"}
+				</p>
 			{/if}
 		</section>
 	{/if}

@@ -1,0 +1,70 @@
+<script lang="ts">
+	import MoveRating from '#lib/components/MoveRating.svelte';
+	import { explain } from '#lib/labels.ts';
+	import { toMoveText } from '#lib/opening.ts';
+	import type { Retry } from '#lib/retry.svelte.ts';
+
+	let { retry }: { retry: Retry } = $props();
+
+	const { phase, guess, played, better, score } = $derived(retry);
+
+	const best = $derived(better.at(0));
+	const isBest = $derived(guess?.move.san === best?.san);
+	const betterText = $derived(
+		// Enough to show the idea.
+		toMoveText(retry.position, better.slice(0, 5))
+	);
+</script>
+
+<!-- Tall enough for the longest text, so that it stays the same size from move to move. -->
+<section
+	aria-label="Retry your mistakes"
+	class="shrink-0 border-[0.5px] border-white/25 text-sm text-white/70"
+>
+	<header class="flex h-12 items-center justify-between border-b-[0.5px] border-white/25 px-3">
+		<h2 class="text-white">Find a better move</h2>
+		<span class="text-xs text-white/40 tabular-nums">{retry.number} of {retry.total}</span>
+	</header>
+	<div aria-live="polite" class="min-h-32 space-y-2 p-3">
+		{#if phase === 'finished'}
+			<p class="text-white">You found {score.found} of {score.tried}.</p>
+			<p>
+				{score.found === score.tried
+					? "That's all of them."
+					: 'You can retry them as often as you like.'}
+			</p>
+		{:else if phase === 'shown'}
+			<p>The best move was <span class="text-white">{best?.label}</span></p>
+			<p class="text-xs text-white/50">{betterText}</p>
+		{:else if guess}
+			<p class="flex h-5 items-center gap-2">
+				{#if guess.verdict}
+					<MoveRating move={guess.move} label={guess.verdict.label} />
+				{:else}
+					<span class="text-white">{guess.move.label}</span>
+					<span class="text-white/40">Checking…</span>
+				{/if}
+			</p>
+			{#if phase === 'found' && !isBest && best}
+				<p>That works. Even better was <span class="text-white">{best.label}</span></p>
+			{:else if phase === 'found'}
+				<p>That's the best move here.</p>
+			{:else if phase === 'finding'}
+				{#if guess.verdict?.reason}
+					<p>{explain(guess.verdict.reason, guess.move.color)}</p>
+				{/if}
+				<p>{guess.repeated ? "That's what you played in the game. Try again." : 'Try again.'}</p>
+			{/if}
+		{:else}
+			<p>In the game you played</p>
+			{#if played.verdict}
+				<p class="flex h-5 items-center gap-2">
+					<MoveRating move={played.move} label={played.verdict.label} />
+				</p>
+			{/if}
+			{#if retry.error}
+				<p role="alert" class="text-red-300">{retry.error}</p>
+			{/if}
+		{/if}
+	</div>
+</section>

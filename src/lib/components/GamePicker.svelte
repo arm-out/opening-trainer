@@ -137,7 +137,7 @@
 								</span>
 							{/if}
 						</span>
-						<span class="block text-xs text-white/40">
+						<span class="block truncate text-xs text-white/40">
 							<span class={results[game.result].color}>{results[game.result].text}</span>
 							as {sides[game.side]} ·
 							{formatDate(game.endedAt)}

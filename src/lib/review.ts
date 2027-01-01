@@ -40,6 +40,12 @@ export interface Verdict {
 	reason?: Reason;
 }
 
+/** Whether a move is worth looking back at. */
+export const isMistake = (label: Label | undefined) =>
+	label === 'miss' || label === 'mistake' || label === 'blunder';
+export const hasBetterMove = (label: Label | undefined) =>
+	label === 'inaccuracy' || isMistake(label);
+
 /** The most a move can lose to still get its label, in percentage points of winning chances. */
 const EXCELLENT = 2;
 const GOOD = 5;
@@ -60,6 +66,11 @@ export function winningChances(score: Score): number {
 	// Being mated already is "mate 0".
 	if ('mate' in score) return score.mate > 0 ? 100 : 0;
 	return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * score.cp)) - 1);
+}
+
+/** White's chances, from a score for the side to move. */
+export function whiteChances(score: Score, turn: Color): number {
+	return turn === 'white' ? winningChances(score) : 100 - winningChances(score);
 }
 
 /** Written from White's side, like "+1.3", "−0.4" or "#−3" for a mate by Black. */

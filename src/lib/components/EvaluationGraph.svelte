@@ -1,19 +1,19 @@
 <script lang="ts">
 	import type { GameReview } from '#lib/game-review.svelte.ts';
 	import { LABEL_STYLES } from '#lib/labels.ts';
-	import { winningChances } from '#lib/review.ts';
+	import { whiteChances } from '#lib/review.ts';
 
 	let { review }: { review: GameReview } = $props();
 
 	const length = $derived(review.moves.length);
+	const ply = $derived(review.retry?.ply ?? review.ply);
 
 	/** White's winning chances after each move, as far as they're known. */
 	const chances = $derived(
 		review.evaluations.map((evaluation, ply) => {
 			if (!evaluation) return undefined;
-			const own = winningChances(evaluation.lines[0].score);
 			const { turn } = ply === 0 ? review.game.opening.start : review.moves[ply - 1].after;
-			return turn === 'white' ? own : 100 - own;
+			return whiteChances(evaluation.lines[0].score, turn);
 		})
 	);
 	const area = $derived.by(() => {
@@ -74,6 +74,6 @@
 	{/each}
 	<span
 		class="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-violet-500"
-		style:left={`${(review.ply / length) * 100}%`}
+		style:left={`${(ply / length) * 100}%`}
 	></span>
 </button>

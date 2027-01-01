@@ -1,3 +1,4 @@
+import type { Position } from 'chessops/chess';
 import { makeUci } from 'chessops/util';
 import { DefaultScheduler, Rating } from 'ts-fsrs';
 import { type Opening, type OpeningMove, positionKey } from '#lib/opening.ts';
@@ -36,6 +37,15 @@ export function addReview(history: History, key: string, day: number, right: boo
 	const last = reviews.at(-1);
 	if (last && last[0] >= day && (last[1] === Rating.Good || !right)) return history;
 	return { ...history, [key]: [...reviews, [day, right ? Rating.Good : Rating.Again]] };
+}
+
+/**
+ * Adds a miss from a game played on an earlier day. It doesn't say anything new if the move was
+ * reviewed since, which also keeps the same game from counting twice.
+ */
+export function addMiss(history: History, key: string, playedOn: number, day: number): History {
+	const last = history[key]?.at(-1);
+	return last && last[0] >= playedOn ? history : addReview(history, key, day, false);
 }
 
 const dueDays = new WeakMap<Review[], number>();
@@ -80,6 +90,14 @@ export function cardKeys(opening: Opening): (string | undefined)[][] {
 		keysByOpening.set(opening, keys);
 	}
 	return keys;
+}
+
+/** The cards for the moves that some openings have in a position. */
+export function cardsIn(position: Position, openings: Opening[]): string[] {
+	const keys = new Set(openings.flatMap(cardKeys).flat());
+	return [...keys].filter(
+		(key): key is string => key?.startsWith(`${positionKey(position)} `) ?? false
+	);
 }
 
 /** The distinct moves of some openings, with the day each is due or undefined for new ones. */

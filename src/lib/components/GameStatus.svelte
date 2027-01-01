@@ -4,6 +4,14 @@
 
 	let { review, ondone }: { review: GameReview; ondone: () => void } = $props();
 
+	const { retry } = $derived(review);
+	const next = $derived.by(() => {
+		if (retry?.phase === 'finished') {
+			return { hint: 'to go back to the game', label: 'Back to the game' };
+		}
+		if (retry?.number === retry?.total) return { hint: 'to finish', label: 'Finish' };
+		return { hint: 'for the next mistake', label: 'Next mistake' };
+	});
 	const prepLength = $derived(review.prep.moves.length);
 
 	const buttonClass =
@@ -13,7 +21,14 @@
 <EvaluationGraph {review} />
 <div class="mt-2 flex min-h-5 flex-wrap items-center gap-x-3 text-xs text-white/50">
 	<span class="mr-auto">
-		{#if review.trying}
+		{#if retry?.waiting}
+			<button type="button" class={buttonClass} onclick={() => retry.next()}>
+				<span class="pointer-coarse:hidden">Press Space {next.hint}</span>
+				<span class="hidden pointer-coarse:inline">{next.label}</span>
+			</button>
+		{:else if retry}
+			{review.game.side === 'white' ? 'White' : 'Black'} to move
+		{:else if review.trying}
 			Trying moves
 		{:else if review.error}
 			<span class="text-red-300">{review.error}</span>
@@ -28,7 +43,18 @@
 			</button>
 		{/if}
 	</span>
-	{#if review.trying}
+	{#if retry}
+		{#if !retry.waiting}
+			<button type="button" class={buttonClass} onclick={() => retry.showAnswer()}>
+				Show the answer
+			</button>
+		{/if}
+		{#if retry.phase !== 'finished'}
+			<button type="button" class={buttonClass} onclick={() => review.stopRetry()}>
+				Back to the game
+			</button>
+		{/if}
+	{:else if review.trying}
 		<button type="button" class={buttonClass} onclick={() => review.goTo(review.ply)}>
 			Back to the game
 		</button>

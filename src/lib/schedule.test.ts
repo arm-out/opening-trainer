@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { type Opening, parseOpening } from '#lib/opening.ts';
 import {
+	addMiss,
 	addReview,
 	cardKeys,
+	cardsIn,
 	dayOf,
 	dueDay,
 	dueDaysOf,
@@ -79,6 +81,21 @@ describe('scheduling', () => {
 		expect(addReview(fixed, 'move', TODAY, true)).toBe(fixed);
 	});
 
+	it('makes a move due that was missed in a game, once', () => {
+		const learned = addReview({}, 'move', TODAY - 10, true);
+		const missed = addMiss(learned, 'move', TODAY - 3, TODAY);
+		expect(dueDay(missed.move)).toBe(TODAY);
+		expect(dueDay(addMiss({}, 'move', TODAY - 3, TODAY).move)).toBe(TODAY);
+		const fixed = addReview(missed, 'move', TODAY, true);
+		expect(addMiss(fixed, 'move', TODAY - 3, TODAY + 1)).toBe(fixed);
+	});
+
+	it("doesn't count a miss in a game from before the last review", () => {
+		const reviewed = addReview({}, 'move', TODAY - 2, true);
+		expect(addMiss(reviewed, 'move', TODAY - 2, TODAY)).toBe(reviewed);
+		expect(addMiss(reviewed, 'move', TODAY - 1, TODAY)).not.toBe(reviewed);
+	});
+
 	it('starts a new day at 4 in the morning', () => {
 		const evening = dayOf(new Date(2026, 11, 29, 23));
 		expect(dayOf(new Date(2026, 11, 30, 3, 59))).toBe(evening);
@@ -109,6 +126,17 @@ describe('cards', () => {
 		const history = grade(one, ['e4'], false);
 		expect([...dueDaysOf([other], history).values()]).toEqual([undefined, undefined, TODAY]);
 		expect(dueDaysOf([one, other], history).size).toBe(5);
+	});
+});
+
+describe('cardsIn', () => {
+	it('finds the moves of every opening in a position, by any move order', () => {
+		const one = opening('1. e4 e5 2. Nf3 Nc6 3. Bb5 *');
+		const other = opening('1. Nf3 Nc6 2. e4 e5 3. Bc4 (3. d4) *');
+		const position = one.lines[0][3].after;
+		const moves = cardsIn(position, [one, other]).map((key) => key.split(' ').slice(4).join(' '));
+		expect(moves).toEqual(['f1b5', 'f1c4 shown', 'd2d4 shown']);
+		expect(cardsIn(one.lines[0][4].after, [one, other])).toEqual([]);
 	});
 });
 
