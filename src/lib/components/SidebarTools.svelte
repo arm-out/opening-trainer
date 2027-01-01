@@ -1,28 +1,20 @@
 <script lang="ts">
 	interface Props {
 		/** What's open. */
-		current: 'explore' | 'review' | 'gaps' | undefined;
+		current: 'explore' | 'review' | undefined;
 		onexplore: () => void;
 		onreview: () => void;
-		ongaps: () => void;
 	}
 
-	let { current, onexplore, onreview, ongaps }: Props = $props();
+	let { current, onexplore, onreview }: Props = $props();
 
 	const tools = $derived([
 		{
 			id: 'explore',
 			name: 'Explore',
-			title: 'Explore all moves',
+			title: 'Explore my repertoire and its gaps',
 			icon: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18m3.8 5.2-2 5.6-5.6 2 2-5.6z',
 			onclick: onexplore
-		},
-		{
-			id: 'gaps',
-			name: 'Gaps',
-			title: 'Find gaps in my repertoire from all my games',
-			icon: 'M4 6h16M4 12h11M4 18h6',
-			onclick: ongaps
 		},
 		{
 			id: 'review',
@@ -36,7 +28,7 @@
 
 <!-- Sticky so it stays reachable on phones, where the list runs past the screen. -->
 <footer
-	class="sticky bottom-0 mt-auto grid grid-cols-3 divide-x-[0.5px] divide-white/25 border-t-[0.5px] border-white/25 bg-[#0a001d] text-xs"
+	class="sticky bottom-0 mt-auto grid grid-cols-2 divide-x-[0.5px] divide-white/25 border-t-[0.5px] border-white/25 bg-[#0a001d] text-xs"
 >
 	{#each tools as { id, name, title, icon, onclick } (id)}
 		<button

@@ -12,7 +12,6 @@
 		/** What there is to review from the user's games. */
 		mistakes: ReturnType<typeof pickCards>;
 		reviewingMistakes: boolean;
-		exploring: boolean;
 		updating: boolean;
 		syncing: 'off' | 'on' | 'failed';
 		error: string;
@@ -20,7 +19,6 @@
 		onmistakes: () => void;
 		onexplore: () => void;
 		ongames: () => void;
-		ongaps: () => void;
 		onadd: () => void;
 		onupdate: () => void;
 		onsync: () => void;
@@ -45,7 +43,6 @@
 		reviewing,
 		mistakes,
 		reviewingMistakes,
-		exploring,
 		updating,
 		syncing,
 		error,
@@ -53,7 +50,6 @@
 		onmistakes,
 		onexplore,
 		ongames,
-		ongaps,
 		onadd,
 		onupdate,
 		onsync,
@@ -274,7 +270,7 @@
 	</div>
 
 	{#if chapters.length === 0}
-		<p class="p-3 text-sm text-white/50">No repertoires yet.</p>
+		<p class="flex-1 p-3 text-sm text-white/50">No repertoires yet.</p>
 	{:else}
 		<div bind:this={list} class="min-h-0 flex-1 overflow-y-auto pb-2">
 			{#each groups as group (group.id)}
@@ -299,7 +295,7 @@
 							{:else}
 								<button
 									type="button"
-									aria-pressed={!exploring && !reviewingMistakes && chapter.id === selectedId}
+									aria-pressed={!reviewingMistakes && chapter.id === selectedId}
 									class="flex w-full cursor-pointer scroll-mb-12 items-baseline gap-3 px-3 py-2 text-left text-sm hover:text-white focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60 aria-pressed:bg-white/5 aria-pressed:text-white"
 									onclick={() => (selectedId = chapter.id)}
 								>
@@ -327,35 +323,30 @@
 				</ul>
 			{/each}
 		</div>
+	{/if}
 
-		{#if deleting}
-			<!-- Sticky so it stays reachable on phones, where the list runs past the screen. -->
-			<footer
-				class="sticky bottom-0 flex items-center justify-end gap-2 border-t-[0.5px] border-white/25 bg-[#0a001d] p-2 text-sm"
+	{#if deleting && chapters.length > 0}
+		<!-- Sticky so it stays reachable on phones, where the list runs past the screen. -->
+		<footer
+			class="sticky bottom-0 flex items-center justify-end gap-2 border-t-[0.5px] border-white/25 bg-[#0a001d] p-2 text-sm"
+		>
+			<button
+				type="button"
+				class="cursor-pointer px-3 py-1.5 text-white/50 hover:text-white focus-visible:outline-1 focus-visible:outline-white/60"
+				onclick={stopDeleting}
 			>
-				<button
-					type="button"
-					class="cursor-pointer px-3 py-1.5 text-white/50 hover:text-white focus-visible:outline-1 focus-visible:outline-white/60"
-					onclick={stopDeleting}
-				>
-					Cancel
-				</button>
-				<button
-					type="button"
-					disabled={marked.length === 0}
-					class="cursor-pointer border-[0.5px] border-white/25 px-3 py-1.5 text-red-300 hover:border-red-300/60 focus-visible:outline-1 focus-visible:outline-white/60 disabled:pointer-events-none disabled:opacity-40"
-					onclick={deleteMarked}
-				>
-					Delete{marked.length > 0 ? ` (${marked.length})` : ''}
-				</button>
-			</footer>
-		{:else}
-			<SidebarTools
-				current={exploring ? 'explore' : undefined}
-				{onexplore}
-				onreview={ongames}
-				{ongaps}
-			/>
-		{/if}
+				Cancel
+			</button>
+			<button
+				type="button"
+				disabled={marked.length === 0}
+				class="cursor-pointer border-[0.5px] border-white/25 px-3 py-1.5 text-red-300 hover:border-red-300/60 focus-visible:outline-1 focus-visible:outline-white/60 disabled:pointer-events-none disabled:opacity-40"
+				onclick={deleteMarked}
+			>
+				Delete{marked.length > 0 ? ` (${marked.length})` : ''}
+			</button>
+		</footer>
+	{:else}
+		<SidebarTools current={undefined} {onexplore} onreview={ongames} />
 	{/if}
 </section>

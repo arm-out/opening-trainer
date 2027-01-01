@@ -12,11 +12,10 @@
 		onselect: (game: Game) => void;
 		onpatterns: () => void;
 		onexplore: () => void;
-		ongaps: () => void;
 		onclose: () => void;
 	}
 
-	let { recent, selected, showsPatterns, onselect, onpatterns, onexplore, ongaps, onclose }: Props =
+	let { recent, selected, showsPatterns, onselect, onpatterns, onexplore, onclose }: Props =
 		$props();
 
 	// Updating the list makes new objects for the same games.
@@ -199,5 +198,5 @@
 		</ul>
 	</div>
 
-	<SidebarTools current="review" {onexplore} onreview={onclose} {ongaps} />
+	<SidebarTools current="review" {onexplore} onreview={onclose} />
 </section>

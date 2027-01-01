@@ -11,13 +11,11 @@
 		selected: Gap | undefined;
 		onselect: (gap: Gap) => void;
 		onplayer: () => void;
-		onexplore: () => void;
 		onreview: () => void;
 		onclose: () => void;
 	}
 
-	let { finder, username, selected, onselect, onplayer, onexplore, onreview, onclose }: Props =
-		$props();
+	let { finder, username, selected, onselect, onplayer, onreview, onclose }: Props = $props();
 
 	const { gaps, total, gameCount, months, loading, paused, error, missingSides } = $derived(finder);
 
@@ -64,7 +62,7 @@
 			aria-label="Download all games again"
 			title="Download all games again"
 			aria-busy={loading}
-			disabled={loading || empty}
+			disabled={loading || empty || !username}
 			class={iconClass}
 			onclick={() => finder.refresh()}
 		>
@@ -116,8 +114,19 @@
 	<div class="min-h-0 flex-1 overflow-y-auto pb-2">
 		{#if empty}
 			<p class="p-3 text-sm text-white/50">
-				Add a repertoire first, so there's something to compare your games with.
+				Add a repertoire to explore its moves and find the gaps in it.
 			</p>
+		{:else if !username}
+			<div class="p-3 text-sm text-white/50">
+				<p>Lists the moves that took your Chess.com games out of your repertoire.</p>
+				<button
+					type="button"
+					class="mt-3 cursor-pointer border-[0.5px] border-white/25 px-3 py-1.5 text-white/70 hover:border-white/60 hover:text-white focus-visible:outline-1 focus-visible:outline-white/60"
+					onclick={onplayer}
+				>
+					Add your username
+				</button>
+			</div>
 		{:else}
 			<h3 class="truncate px-3 pt-3 pb-1 text-xs text-white/40">
 				{username} · {number.format(gameCount)}
@@ -176,5 +185,5 @@
 		{/if}
 	</div>
 
-	<SidebarTools current="gaps" {onexplore} {onreview} ongaps={onclose} />
+	<SidebarTools current="explore" onexplore={onclose} {onreview} />
 </section>

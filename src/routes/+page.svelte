@@ -95,6 +95,8 @@
 	let detour = $state.raw<
 		Explorer | GameReview | GapView | MistakeReview | PatternView | Practice
 	>();
+	/** Where to return to after looking at a gap. */
+	let lastExplorer: Explorer | undefined;
 	const explorer = $derived(detour instanceof Explorer ? detour : undefined);
 	const gameReview = $derived(detour instanceof GameReview ? detour : undefined);
 	const gapView = $derived(detour instanceof GapView ? detour : undefined);
@@ -177,6 +179,7 @@
 		mistakes.reload();
 		digests.reload();
 		recent.reload();
+		if (finder.open) showGaps();
 		// What was already reviewed elsewhere doesn't need playing again.
 		if (trainer && !trainer.touched && session.mode !== 'drill') session = { ...session };
 	}
@@ -203,14 +206,29 @@
 		detour = new MistakeReview(dueMistakes.due, () => switchTo(session.mode));
 	}
 
-	/** Starts where the selected chapter does, which is almost always the usual position. */
 	function toggleExplorer() {
-		if (explorer && !recent.open) switchTo(session.mode);
-		else {
-			recent.close();
-			finder.close();
-			detour = new Explorer(() => moveTree, opening ?? { start: Chess.default(), side: 'white' });
+		if (finder.open) {
+			switchTo(session.mode);
+			return;
 		}
+		recent.close();
+		recent.cancel();
+		lastExplorer = undefined;
+		showExplorer();
+		showGaps();
+	}
+
+	/** Starts where the selected chapter does, which is almost always the usual position. */
+	function showExplorer() {
+		detour = lastExplorer ??= new Explorer(
+			() => moveTree,
+			opening ?? { start: Chess.default(), side: 'white' }
+		);
+	}
+
+	/** Lists them next to the explorer. */
+	function showGaps() {
+		finder.show(recent.username, library.studies);
 	}
 
 	function openGame(game: Game) {
@@ -236,17 +254,6 @@
 	function showGames() {
 		if (finder.open) switchTo(session.mode);
 		recent.show();
-	}
-
-	function showGaps() {
-		if (!recent.username) {
-			recent.ask(showGaps);
-			return;
-		}
-		recent.close();
-		recent.cancel();
-		detour = undefined;
-		finder.show(recent.username, library.studies);
 	}
 
 	function switchTo(mode: Mode) {
@@ -375,7 +382,6 @@
 				onselect={openGame}
 				onpatterns={() => (detour = patterns)}
 				onexplore={toggleExplorer}
-				ongaps={showGaps}
 				onclose={() => switchTo(session.mode)}
 			/>
 		{:else if finder.open}
@@ -384,8 +390,11 @@
 				username={recent.username}
 				selected={gap}
 				onselect={(gap: Gap) => (detour = new GapView(gap))}
-				onplayer={() => recent.ask(showGaps)}
-				onexplore={toggleExplorer}
+				onplayer={() =>
+					recent.ask(() => {
+						if (gapView) showExplorer();
+						showGaps();
+					})}
 				onreview={showGames}
 				onclose={() => switchTo(session.mode)}
 			/>
@@ -402,7 +411,6 @@
 				reviewing={session.mode === 'review' && !detour}
 				mistakes={dueMistakes}
 				reviewingMistakes={mistakeReview !== undefined}
-				exploring={explorer !== undefined}
 				updating={library.updating}
 				syncing={sync.error ? 'failed' : sync.code ? 'on' : 'off'}
 				error={[library.error, schedule.error, mistakes.error].filter(Boolean).join(' ')}
@@ -410,7 +418,6 @@
 				onmistakes={reviewMistakes}
 				onexplore={toggleExplorer}
 				ongames={showGames}
-				ongaps={showGaps}
 				onadd={() => (addingStudy = true)}
 				onupdate={() => library.update()}
 				onsync={() => {
@@ -451,8 +458,8 @@
 				/>
 			{:else if mistakeReview}
 				<MistakeStatus review={mistakeReview} ondone={() => switchTo(session.mode)} />
-			{:else if finder.open}
-				<GapStatus view={gapView} ondone={() => switchTo(session.mode)} />
+			{:else if gapView}
+				<GapStatus view={gapView} ondone={showExplorer} />
 			{:else if trainer && opening && opening.lines.length > 0}
 				{#key trainer}
 					<TrainingProgress

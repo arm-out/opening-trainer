@@ -76,7 +76,10 @@ export class GapFinder {
 		return this.#missingSides;
 	}
 
-	/** Picks up where an earlier download stopped, unless it's for someone else. */
+	/**
+	 * Picks up where an earlier download stopped, unless it's for someone else. Without a username
+	 * there's nothing to download yet.
+	 */
 	show(username: string, studies: Study[]) {
 		this.#open = true;
 		if (username !== this.#username) this.#reset(username);
@@ -98,7 +101,8 @@ export class GapFinder {
 	}
 
 	async download() {
-		if (this.loading || this.#missingSides.length === 2 || this.#left?.length === 0) return;
+		if (!this.#username || this.loading) return;
+		if (this.#missingSides.length === 2 || this.#left?.length === 0) return;
 		const request = new AbortController();
 		const { signal } = request;
 		this.#request = request;
