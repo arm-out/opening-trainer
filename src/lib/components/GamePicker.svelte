@@ -2,6 +2,7 @@
 	import type { Game } from '#lib/chesscom.ts';
 	import SidebarTools from '#lib/components/SidebarTools.svelte';
 	import type { RecentGames } from '#lib/recent-games.svelte.ts';
+	import { savedReviews } from '#lib/saved-reviews.svelte.ts';
 
 	interface Props {
 		recent: RecentGames;
@@ -15,6 +16,14 @@
 
 	// Updating the list makes new objects for the same games.
 	const isSelected = ({ url }: Game) => url === selected?.url;
+
+	const accuracyOf = ({ url }: Game) => savedReviews.get(url)?.accuracy;
+
+	function formatDate(date: Date) {
+		const isThisYear = date.getFullYear() === new Date().getFullYear();
+		const year = isThisYear ? undefined : 'numeric';
+		return date.toLocaleDateString('en', { month: 'short', day: 'numeric', year });
+	}
 
 	const sides = { white: 'White', black: 'Black' };
 	const results = {
@@ -120,11 +129,18 @@
 						class="min-w-0 flex-1 cursor-pointer scroll-mb-12 px-3 py-2 text-left text-sm hover:text-white focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60 aria-pressed:text-white"
 						onclick={() => onselect(game)}
 					>
-						<span class="block truncate" title={game.opponent}>{game.opponent}</span>
+						<span class="flex items-baseline gap-2">
+							<span class="truncate" title={game.opponent}>{game.opponent}</span>
+							{#if accuracyOf(game) !== undefined}
+								<span class="ml-auto text-xs text-white/40 tabular-nums" title="Your accuracy">
+									{accuracyOf(game)?.toFixed(0)}%
+								</span>
+							{/if}
+						</span>
 						<span class="block text-xs text-white/40">
 							<span class={results[game.result].color}>{results[game.result].text}</span>
 							as {sides[game.side]} ·
-							{game.endedAt.toLocaleDateString('en', { month: 'short', day: 'numeric' })}
+							{formatDate(game.endedAt)}
 						</span>
 					</button>
 					{#if isSelected(game)}

@@ -149,7 +149,7 @@ function findLines(
 
 	if (branches.size === 0) return path.length > 0 ? [path] : [];
 	return [...branches.values()].flatMap(({ move, nodes }) => {
-		const played = play(
+		const played = playMove(
 			position,
 			move,
 			nodes.map(({ data }) => data)
@@ -158,7 +158,12 @@ function findLines(
 	});
 }
 
-function play(position: Position, move: NormalMove, data: PgnNodeData[]): OpeningMove {
+/** Plays a legal move. The PGN can have comments on it, in one or more places. */
+export function playMove(
+	position: Position,
+	move: NormalMove,
+	data: PgnNodeData[] = []
+): OpeningMove {
 	const castling = castlingSide(position, move);
 	const san = makeSan(position, move);
 	const after = position.clone();

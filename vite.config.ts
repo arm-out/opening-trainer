@@ -3,11 +3,13 @@ import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-cloudflare';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
+import { stockfish } from './vite-plugin-stockfish.ts';
 
 export default defineConfig({
 	plugins: [
 		svelteDevtools(),
 		tailwindcss(),
+		stockfish(),
 		sveltekit({
 			compilerOptions: {
 				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.

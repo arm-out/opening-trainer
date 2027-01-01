@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchRecentGames, latestGames, parseUsername } from '#lib/chesscom.ts';
+import { fetchRecentGames, MAX_GAMES, latestGames, parseUsername } from '#lib/chesscom.ts';
 
 type ApiGame = Parameters<typeof latestGames>[0][number];
 
@@ -78,17 +78,22 @@ describe('fetchRecentGames', () => {
 
 	const ARCHIVES = 'https://api.chess.com/pub/player/me/games/archives';
 
-	it('goes back as many months as it takes to find ten games', async () => {
+	it('goes back as many months as it takes to find enough games', async () => {
 		const fetch = serve({
 			[ARCHIVES]: { archives: ['first', 'second', 'third'] },
 			first: { games: [apiGame({ url: 'too old' })] },
 			second: {
-				games: Array.from({ length: 12 }, (_, i) => apiGame({ url: `${i}`, end_time: i }))
+				games: Array.from({ length: 60 }, (_, i) => apiGame({ url: `${i}`, end_time: i }))
 			},
 			third: { games: [apiGame({ url: 'latest' }), apiGame({ rules: 'chess960' })] }
 		});
 		const games = await fetchRecentGames('Me');
-		expect(games.map(({ url }) => url)).toEqual(['latest', ...'11 10 9 8 7 6 5 4 3'.split(' ')]);
+		expect(games).toHaveLength(MAX_GAMES);
+		expect([games[0], games[1], games.at(-1)].map((game) => game?.url)).toEqual([
+			'latest',
+			'59',
+			'11'
+		]);
 		expect(fetch.mock.calls.map(([url]) => url)).toEqual([ARCHIVES, 'third', 'second']);
 	});
 

@@ -1,3 +1,4 @@
+import type { SavedReview } from '#lib/saved-reviews.svelte.ts';
 import type { Study } from '#lib/repertoire.ts';
 import type { History, Review } from '#lib/schedule.ts';
 import type { Progress } from '#lib/training.ts';
@@ -6,6 +7,7 @@ export const STUDIES_KEY = 'opening-trainer:studies';
 export const HISTORY_KEY = 'opening-trainer:reviews';
 const SELECTED_KEY = 'opening-trainer:selected';
 const USERNAME_KEY = 'opening-trainer:chess-com';
+const GAME_REVIEWS_KEY = 'opening-trainer:game-reviews';
 
 const progressKey = (chapterId: string) => `opening-trainer:progress:${chapterId}`;
 
@@ -59,6 +61,25 @@ export function saveUsername(username: string) {
 		localStorage.setItem(USERNAME_KEY, username);
 	} catch {
 		// It has to be entered again after a reload.
+	}
+}
+
+/** The reviews of games by their URL. Returns nothing if they were made in another way. */
+export function loadGameReviews(version: string): Record<string, SavedReview> {
+	try {
+		const saved: unknown = JSON.parse(localStorage.getItem(GAME_REVIEWS_KEY) ?? 'null');
+		if (!hasStrings(saved, 'version') || !('reviews' in saved) || !('version' in saved)) return {};
+		return saved.version === version ? (saved.reviews as Record<string, SavedReview>) : {};
+	} catch {
+		return {};
+	}
+}
+
+export function saveGameReviews(version: string, reviews: Record<string, SavedReview>) {
+	try {
+		localStorage.setItem(GAME_REVIEWS_KEY, JSON.stringify({ version, reviews }));
+	} catch {
+		// Games are reviewed again after a reload.
 	}
 }
 

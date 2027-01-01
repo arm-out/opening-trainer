@@ -1,13 +1,13 @@
 <script lang="ts">
-	import type { GameWalk } from '#lib/game-walk.svelte.ts';
+	import type { GameReview } from '#lib/game-review.svelte.ts';
 
-	let { walk }: { walk: GameWalk } = $props();
+	let { review }: { review: GameReview } = $props();
 
-	const { game, check, chapters } = $derived(walk);
+	const { game, prep, chapters } = $derived(review);
 	const or = new Intl.ListFormat('en', { type: 'disjunction' });
 
 	const verdict = $derived.by(() => {
-		const { outcome, departure, expected } = check;
+		const { outcome, departure, expected } = prep;
 		const moves = or.format(expected.map(({ move }) => move.san));
 		switch (outcome) {
 			case 'mistake':
@@ -25,12 +25,12 @@
 </script>
 
 <div aria-live="polite" class="contents">
-	{#if walk.atEnd}
+	{#if review.showsPrepEnd}
 		<section
 			aria-label="Where you left your repertoire"
 			class="shrink-0 border-[0.5px] border-white/25 p-3 text-sm"
 		>
-			<p class={check.outcome === 'mistake' ? 'text-red-300' : 'text-white'}>{verdict}</p>
+			<p class={prep.outcome === 'mistake' ? 'text-red-300' : 'text-white'}>{verdict}</p>
 			{#if chapters.length > 0}
 				<p class="mt-1 text-xs text-white/40">Following {chapters.join(', ')}</p>
 			{/if}

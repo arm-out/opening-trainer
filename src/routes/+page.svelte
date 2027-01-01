@@ -3,20 +3,23 @@
 	import AnnotationPanel from '#lib/components/AnnotationPanel.svelte';
 	import AddStudyDialog from '#lib/components/AddStudyDialog.svelte';
 	import Board from '#lib/components/Board.svelte';
+	import EngineLines from '#lib/components/EngineLines.svelte';
 	import ExplorerMoves from '#lib/components/ExplorerMoves.svelte';
 	import ExplorerStatus from '#lib/components/ExplorerStatus.svelte';
 	import GamePicker from '#lib/components/GamePicker.svelte';
 	import GameStatus from '#lib/components/GameStatus.svelte';
 	import MoveNotation from '#lib/components/MoveNotation.svelte';
+	import MoveVerdict from '#lib/components/MoveVerdict.svelte';
 	import PlayerDialog from '#lib/components/PlayerDialog.svelte';
 	import PrepVerdict from '#lib/components/PrepVerdict.svelte';
 	import RepertoirePicker from '#lib/components/RepertoirePicker.svelte';
+	import ReviewSummary from '#lib/components/ReviewSummary.svelte';
 	import TrainingProgress from '#lib/components/TrainingProgress.svelte';
 	import { Explorer } from '#lib/explorer.svelte.ts';
 	import { mergeMoves, type MoveOption } from '#lib/explorer.ts';
-	import { GameWalk } from '#lib/game-walk.svelte.ts';
+	import { GameReview } from '#lib/game-review.svelte.ts';
 	import { Library } from '#lib/library.svelte.ts';
-	import { parseOpening } from '#lib/opening.ts';
+	import { type OpeningMove, parseOpening } from '#lib/opening.ts';
 	import { RecentGames } from '#lib/recent-games.svelte.ts';
 	import type { Study } from '#lib/repertoire.ts';
 	import { schedule } from '#lib/schedule.svelte.ts';
@@ -37,7 +40,7 @@
 
 	const library = new Library();
 	let addingStudy = $state(false);
-	const recent = new RecentGames(walkThrough);
+	const recent = new RecentGames(openGame);
 
 	$effect(() => {
 		if (library.selectedId) saveSelectedId(library.selectedId);
@@ -50,9 +53,9 @@
 	// Merged when it's first needed, and again if the studies change.
 	const moveTree = $derived(mergeMoves(library.studies.flatMap(({ chapters }) => chapters)));
 	// Takes the place of the trainer while it's set.
-	let detour = $state.raw<Explorer | GameWalk>();
+	let detour = $state.raw<Explorer | GameReview>();
 	const explorer = $derived(detour instanceof Explorer ? detour : undefined);
-	const walk = $derived(detour instanceof GameWalk ? detour : undefined);
+	const gameReview = $derived(detour instanceof GameReview ? detour : undefined);
 
 	// Setting this again starts over with what needs playing by then.
 	let session = $state.raw<{ mode: Mode }>({ mode: 'study' });
@@ -74,6 +77,11 @@
 		return () => current?.stop();
 	});
 
+	$effect(() => {
+		const current = gameReview;
+		return () => current?.stop();
+	});
+
 	const nextToReview = $derived(
 		library.studies
 			.flatMap(({ chapters }) => chapters)
@@ -83,7 +91,7 @@
 			})
 	);
 	const waiting = $derived(
-		(walk && !walk.atEnd) ||
+		(gameReview && !gameReview.atEnd && !gameReview.trying) ||
 			trainer?.phase === 'line-end' ||
 			(session.mode === 'review' && trainer?.phase === 'finished' && nextToReview !== undefined)
 	);
@@ -104,11 +112,11 @@
 	}
 
 	/** Compares a game with the chapters for the side it was played from. */
-	function walkThrough(game: Game) {
+	function openGame(game: Game) {
 		const chapters = library.studies
 			.flatMap(({ chapters }) => chapters)
 			.filter(({ pgn }) => parseOpening(pgn)?.side === game.side);
-		detour = new GameWalk(game, mergeMoves(chapters));
+		detour = new GameReview(game, mergeMoves(chapters));
 	}
 
 	function switchTo(mode: Mode) {
@@ -124,7 +132,7 @@
 	}
 
 	function advance() {
-		if (walk) walk.browse(1);
+		if (gameReview) gameReview.browse(1);
 		else if (trainer?.phase === 'finished') startReview();
 		else trainer?.nextLine();
 	}
@@ -135,6 +143,8 @@
 	}
 
 	const player = $derived(detour ?? trainer);
+	// A game is analysed here, so it doesn't need the link to Lichess.
+	const line = $derived(explorer ?? trainer);
 
 	const emptyBoard: BoardView = {
 		fen: INITIAL_FEN,
@@ -176,6 +186,8 @@
 	function handleClick({ target, clientX, clientY }: MouseEvent) {
 		if (!press || !(target instanceof Element)) return;
 		if (target.closest('a, button, input, label, dialog')) return;
+		// Moves can be tried on the board.
+		if (gameReview && target.closest('.cg-wrap')) return;
 		const selectingText = Math.hypot(clientX - press.x, clientY - press.y) > 8;
 		if (!selectingText) advance();
 	}
@@ -210,8 +222,8 @@
 		{#if recent.open}
 			<GamePicker
 				{recent}
-				selected={walk?.game}
-				onselect={walkThrough}
+				selected={gameReview?.game}
+				onselect={openGame}
 				onexplore={toggleExplorer}
 				onclose={() => switchTo(session.mode)}
 			/>
@@ -240,19 +252,19 @@
 	</div>
 	<div>
 		<div class="mb-2 h-5">
-			{#if player?.moveText}
-				<MoveNotation moveText={player.moveText} analysisUrl={player.analysisUrl} />
+			{#if line?.moveText}
+				<MoveNotation moveText={line.moveText} analysisUrl={line.analysisUrl} />
 			{/if}
 		</div>
 		<Board
 			view={player?.view ?? emptyBoard}
-			onmove={(from: SquareName, to: SquareName) => (explorer ?? trainer)?.play(from, to)}
+			onmove={(from: SquareName, to: SquareName) => (detour ?? trainer)?.play(from, to)}
 		/>
-		<div class="mt-3 min-h-8.5">
+		<div class="mt-3 min-h-15">
 			{#if explorer}
 				<ExplorerStatus {explorer} ondone={() => switchTo(session.mode)} />
-			{:else if walk}
-				<GameStatus {walk} ondone={() => switchTo(session.mode)} />
+			{:else if gameReview}
+				<GameStatus review={gameReview} ondone={() => switchTo(session.mode)} />
 			{:else if trainer && opening && opening.lines.length > 0}
 				{#key trainer}
 					<TrainingProgress
@@ -271,10 +283,24 @@
 			{/if}
 		</div>
 	</div>
-	{#if annotations.length > 0 || walk || (explorer && explorer.options.length > 0)}
-		<div class="flex flex-col gap-4 lg:mt-7 lg:max-h-(--board-size) lg:w-full lg:max-w-72">
-			{#if walk}
-				<PrepVerdict {walk} />
+	{#if annotations.length > 0 || gameReview || (explorer && explorer.options.length > 0)}
+		<div
+			class="flex flex-col gap-4 lg:mt-7 lg:max-h-(--board-size) lg:w-full lg:max-w-72 lg:overflow-y-auto"
+		>
+			{#if gameReview}
+				{#if gameReview.started}
+					<EngineLines
+						position={gameReview.position}
+						known={gameReview.evaluation}
+						active={gameReview.done || gameReview.trying}
+						onchoose={(moves: OpeningMove[]) => gameReview?.choose(moves)}
+					/>
+				{/if}
+				<PrepVerdict review={gameReview} />
+				{#if !gameReview.started || (gameReview.atEnd && !gameReview.trying)}
+					<ReviewSummary review={gameReview} />
+				{/if}
+				<MoveVerdict review={gameReview} />
 			{/if}
 			{#if explorer && explorer.options.length > 0}
 				<ExplorerMoves

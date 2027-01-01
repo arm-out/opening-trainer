@@ -2,10 +2,10 @@ import type { Color } from 'chessops/types';
 import { type Opening, parseOpening } from '#lib/opening.ts';
 
 const API = 'https://api.chess.com/pub/player';
-/** How many games to get. */
-const MAX_GAMES = 10;
+/** How many games to get, and to keep the reviews of. */
+export const MAX_GAMES = 50;
 /** How far back to look for them, in months that have games. */
-const MAX_MONTHS = 6;
+const MAX_MONTHS = 12;
 
 /** A failure with a message that's safe to show to the user. */
 export class ChessComError extends Error {}
