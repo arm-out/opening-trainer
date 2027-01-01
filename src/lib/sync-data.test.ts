@@ -12,6 +12,7 @@ const snapshot = (changes: Partial<Snapshot> = {}): Snapshot => ({
 	forgotten: {},
 	mistakes: {},
 	digests: {},
+	puzzles: { past: {} },
 	player: '',
 	playerChangedAt: 0,
 	...changes

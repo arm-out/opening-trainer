@@ -11,11 +11,13 @@
 		selected: Gap | undefined;
 		onselect: (gap: Gap) => void;
 		onplayer: () => void;
+		onpuzzles: () => void;
 		onreview: () => void;
 		onclose: () => void;
 	}
 
-	let { finder, username, selected, onselect, onplayer, onreview, onclose }: Props = $props();
+	let { finder, username, selected, onselect, onplayer, onpuzzles, onreview, onclose }: Props =
+		$props();
 
 	const { gaps, total, gameCount, months, loading, paused, error, missingSides } = $derived(finder);
 
@@ -185,5 +187,5 @@
 		{/if}
 	</div>
 
-	<SidebarTools current="explore" onexplore={onclose} {onreview} />
+	<SidebarTools current="explore" onexplore={onclose} {onpuzzles} {onreview} />
 </section>

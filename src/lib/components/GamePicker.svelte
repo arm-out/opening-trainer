@@ -12,11 +12,20 @@
 		onselect: (game: Game) => void;
 		onpatterns: () => void;
 		onexplore: () => void;
+		onpuzzles: () => void;
 		onclose: () => void;
 	}
 
-	let { recent, selected, showsPatterns, onselect, onpatterns, onexplore, onclose }: Props =
-		$props();
+	let {
+		recent,
+		selected,
+		showsPatterns,
+		onselect,
+		onpatterns,
+		onexplore,
+		onpuzzles,
+		onclose
+	}: Props = $props();
 
 	// Updating the list makes new objects for the same games.
 	const isSelected = ({ url }: Game) => url === selected?.url;
@@ -198,5 +207,5 @@
 		</ul>
 	</div>
 
-	<SidebarTools current="review" {onexplore} onreview={onclose} />
+	<SidebarTools current="review" {onexplore} {onpuzzles} onreview={onclose} />
 </section>

@@ -18,6 +18,7 @@
 		onreview: () => void;
 		onmistakes: () => void;
 		onexplore: () => void;
+		onpuzzles: () => void;
 		ongames: () => void;
 		onadd: () => void;
 		onupdate: () => void;
@@ -49,6 +50,7 @@
 		onreview,
 		onmistakes,
 		onexplore,
+		onpuzzles,
 		ongames,
 		onadd,
 		onupdate,
@@ -347,6 +349,6 @@
 			</button>
 		</footer>
 	{:else}
-		<SidebarTools current={undefined} {onexplore} onreview={ongames} />
+		<SidebarTools current={undefined} {onexplore} {onpuzzles} onreview={ongames} />
 	{/if}
 </section>

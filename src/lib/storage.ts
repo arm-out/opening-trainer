@@ -1,6 +1,8 @@
+import type { Account } from '#lib/lichess-account.svelte.ts';
 import type { GameMistakes } from '#lib/mistakes.ts';
 import type { Digest } from '#lib/patterns.ts';
 import type { SavedReview } from '#lib/saved-reviews.svelte.ts';
+import type { PastSet, Puzzle, PuzzleData, PuzzleSet } from '#lib/puzzle-set.ts';
 import type { Study } from '#lib/repertoire.ts';
 import type { History, Review } from '#lib/schedule.ts';
 import { type Changes, type Snapshot, SNAPSHOT_VERSION } from '#lib/sync-data.ts';
@@ -14,6 +16,8 @@ export const USERNAME_KEY = 'opening-trainer:chess-com';
 const GAME_REVIEWS_KEY = 'opening-trainer:game-reviews';
 export const DIGESTS_KEY = 'opening-trainer:game-digests';
 const CHANGES_KEY = 'opening-trainer:changes';
+export const PUZZLES_KEY = 'opening-trainer:puzzles';
+export const ACCOUNT_KEY = 'opening-trainer:lichess';
 export const SYNC_KEY = 'opening-trainer:sync';
 
 const progressKey = (chapterId: string) => `opening-trainer:progress:${chapterId}`;
@@ -131,6 +135,39 @@ export function saveMistakes(mistakes: Record<string, GameMistakes>): boolean {
 	return saveShared(MISTAKES_KEY, mistakes);
 }
 
+export function loadPuzzles(): PuzzleData {
+	try {
+		return toPuzzleData(JSON.parse(localStorage.getItem(PUZZLES_KEY) ?? 'null'));
+	} catch {
+		return toPuzzleData(null);
+	}
+}
+
+/** Returns false if the browser refused to save. */
+export function savePuzzles(puzzles: PuzzleData): boolean {
+	return saveShared(PUZZLES_KEY, puzzles);
+}
+
+/** The Lichess account that's logged in on this device. */
+export function loadAccount(): Account | undefined {
+	try {
+		const saved: unknown = JSON.parse(localStorage.getItem(ACCOUNT_KEY) ?? 'null');
+		if (!hasStrings(saved, 'token', 'username')) return undefined;
+		return 'unsent' in saved && Array.isArray(saved.unsent) ? (saved as Account) : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+export function saveAccount(account: Account | undefined) {
+	try {
+		if (account) localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
+		else localStorage.removeItem(ACCOUNT_KEY);
+	} catch {
+		// The user has to log in again after a reload.
+	}
+}
+
 /** Where the drill of a chapter was left. */
 export function loadProgress(chapterId: string): Progress | undefined {
 	try {
@@ -225,13 +262,14 @@ export const loadSnapshot = (): Snapshot => ({
 	history: loadHistory(),
 	mistakes: loadMistakes(),
 	digests: loadDigests(),
+	puzzles: loadPuzzles(),
 	player: loadUsername(),
 	...loadChanges()
 });
 
 /** Returns false if there wasn't enough room for everything. */
 export function saveSnapshot(snapshot: Snapshot): boolean {
-	const { studies, history, mistakes, digests, player } = snapshot;
+	const { studies, history, mistakes, digests, puzzles, player } = snapshot;
 	const { deletedStudies, forgotten, playerChangedAt } = snapshot;
 	try {
 		localStorage.setItem(USERNAME_KEY, player);
@@ -243,6 +281,7 @@ export function saveSnapshot(snapshot: Snapshot): boolean {
 		saveHistory(history),
 		saveMistakes(mistakes),
 		saveShared(DIGESTS_KEY, digests),
+		savePuzzles(puzzles),
 		saveChanges({ deletedStudies, forgotten, playerChangedAt })
 	].every(Boolean);
 }
@@ -256,6 +295,7 @@ export function toSnapshot(value: unknown): Snapshot | undefined {
 		history: toHistory(value.history),
 		mistakes: toMistakes(value.mistakes),
 		digests: toDigests(value.digests),
+		puzzles: toPuzzleData(value.puzzles),
 		player: typeof value.player === 'string' ? value.player : '',
 		...toChanges(value)
 	};
@@ -276,6 +316,29 @@ const toStudies = (value: unknown) => (Array.isArray(value) ? value.filter(isStu
 const toHistory = (value: unknown) => toRecord(value, isReviews);
 const toMistakes = (value: unknown) => toRecord(value, isGameMistakes);
 const toDigests = (value: unknown) => toRecord(value, isDigest);
+
+/** Takes what a device without puzzles has as having none. */
+function toPuzzleData(value: unknown): PuzzleData {
+	const { current, past } = isRecord(value) ? value : {};
+	const set = isPuzzleSet(current)
+		? { ...current, puzzles: toRecord(current.puzzles, isPuzzle) }
+		: undefined;
+	return { ...(set && { current: set }), past: toRecord(past, isPastSet) };
+}
+
+const isPuzzleSet = (value: unknown): value is PuzzleSet =>
+	isRecord(value) &&
+	Number.isInteger(value.startedAt) &&
+	Number.isInteger(value.level) &&
+	isRecord(value.puzzles);
+
+const isPuzzle = (value: unknown): value is Puzzle =>
+	hasStrings(value, 'id', 'fen', 'source', 'angle') &&
+	isRecord(value) &&
+	[value.moves, value.themes, value.attempts].every(Array.isArray);
+
+const isPastSet = (value: unknown): value is PastSet =>
+	Array.isArray(value) && value.every(Array.isArray);
 
 const isTime = (value: unknown): value is number => Number.isInteger(value);
 

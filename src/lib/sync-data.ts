@@ -1,6 +1,7 @@
 import { Rating } from 'ts-fsrs';
 import { type GameMistakes, MAX_MISTAKE_GAMES, type MistakeCard } from '#lib/mistakes.ts';
 import { type Digest, MAX_DIGESTS } from '#lib/patterns.ts';
+import { mergePuzzles, type PuzzleData } from '#lib/puzzle-set.ts';
 import type { Study } from '#lib/repertoire.ts';
 import type { History, Review } from '#lib/schedule.ts';
 
@@ -20,6 +21,7 @@ export interface Snapshot extends Changes {
 	history: History;
 	mistakes: Record<string, GameMistakes>;
 	digests: Record<string, Digest>;
+	puzzles: PuzzleData;
 	/** The username on Chess.com. */
 	player: string;
 }
@@ -47,6 +49,7 @@ export function mergeSnapshots(first: Snapshot, second: Snapshot): Snapshot {
 			mergeRecords(first.digests, second.digests, (a, b) => (detailOf(b) > detailOf(a) ? b : a)),
 			MAX_DIGESTS
 		),
+		puzzles: mergePuzzles(first.puzzles, second.puzzles),
 		player: newer.player || first.player || second.player,
 		playerChangedAt: newer.playerChangedAt
 	};
