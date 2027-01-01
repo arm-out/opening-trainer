@@ -5,6 +5,7 @@
 	let { gap }: { gap: Gap } = $props();
 
 	const or = new Intl.ListFormat('en', { type: 'disjunction' });
+	const number = new Intl.NumberFormat('en');
 	const date = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
 	const results = {
 		won: { text: 'Won', color: 'text-green-300' },
@@ -30,7 +31,7 @@
 		<p class="flex items-baseline justify-between gap-2">
 			<span class="text-white">{gap.move.label}</span>
 			<span class="text-xs text-white/40 tabular-nums">
-				{gap.count}
+				{number.format(gap.count)}
 				{gap.count === 1 ? 'game' : 'games'}
 			</span>
 		</p>

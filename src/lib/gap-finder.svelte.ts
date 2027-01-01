@@ -14,6 +14,8 @@ import type { Study } from '#lib/repertoire.ts';
 
 /** How many gaps to list. */
 const LIMIT = 100;
+/** Chess.com allows about 100 requests at once and then one every 2 seconds, in milliseconds. */
+const SLOW_PACE = 2200;
 
 /** Downloads every game the user played and ranks where they leave the repertoire. */
 export class GapFinder {
@@ -102,8 +104,10 @@ export class GapFinder {
 		this.#request = request;
 		this.#error = '';
 		this.#paused = false;
+		let slow = false;
 		const patiently = <T>(load: () => Promise<T>) =>
 			withPauses(load, signal, (paused) => {
+				slow = true;
 				if (!signal.aborted) this.#paused = paused;
 			});
 		try {
@@ -114,6 +118,8 @@ export class GapFinder {
 				this.#months = { done: 0, total: months.length };
 			}
 			while (this.#left.length > 0) {
+				if (slow) await new Promise((resolve) => setTimeout(resolve, SLOW_PACE));
+				if (signal.aborted) return;
 				const [month] = this.#left;
 				const games = await patiently(() => fetchPastGames(month, this.#username, signal));
 				if (signal.aborted) return;
