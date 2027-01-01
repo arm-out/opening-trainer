@@ -153,7 +153,9 @@
 			{#if patterns.tab === 'progress'}
 				<ProgressPanel {patterns} />
 			{:else}
-				{#if mistakes.length === 0 && tactics.length === 0}
+				{#if games.length === 0}
+					<p class="p-3 text-white/50">What your games have in common shows up here.</p>
+				{:else if mistakes.length === 0 && tactics.length === 0}
 					<p class="p-3 text-white/50">
 						{left > 0
 							? 'Nothing stands out yet. It takes more reviewed games to see what they have in common.'

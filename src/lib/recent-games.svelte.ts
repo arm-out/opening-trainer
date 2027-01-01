@@ -1,6 +1,9 @@
 import { ChessComError, fetchRecentGames, type Game, parseUsername } from '#lib/chesscom.ts';
 import { loadUsername, saveUsername } from '#lib/storage.ts';
 
+/** How old the games can get before they're downloaded again, in milliseconds. */
+const MAX_AGE = 2 * 60 * 1000;
+
 /** The user's last games on Chess.com. Asks for their username only if it isn't saved yet. */
 export class RecentGames {
 	/** Whether the dialog that asks for a username is open. */
@@ -10,13 +13,17 @@ export class RecentGames {
 	#error = $state('');
 	#username = $state(loadUsername());
 	#request = $state.raw<AbortController>();
-	readonly #onselect: (game: Game) => void;
+	/** Whether the download is one the user didn't ask for. */
+	#quiet = $state(false);
+	/** When the games were last downloaded, in milliseconds. */
+	#updatedAt = 0;
+	readonly #onopen: () => void;
 	/** What to do once the player is known, instead of listing their last games. */
 	#onplayer: (() => void) | undefined;
 
-	/** Selects the latest game by itself when the games are opened or the player changes. */
-	constructor(onselect: (game: Game) => void) {
-		this.#onselect = onselect;
+	/** Calls back when the games are opened or the player changes. */
+	constructor(onopen: () => void) {
+		this.#onopen = onopen;
 	}
 
 	/** Whether the games are listed in place of the repertoire. */
@@ -37,7 +44,7 @@ export class RecentGames {
 	}
 
 	get loading() {
-		return this.#request !== undefined;
+		return this.#request !== undefined && !this.#quiet;
 	}
 
 	/** Asks for the username. */
@@ -52,34 +59,74 @@ export class RecentGames {
 			return;
 		}
 		this.#open = true;
-		void this.refresh();
+		this.#onopen();
+		if (this.#isOld) void this.refresh();
 	}
 
+	/** Keeps the games, so that they're there at once the next time. */
 	close() {
-		this.#cancel();
 		this.#open = false;
-		this.#games = [];
 		this.#error = '';
 	}
 
-	async refresh() {
-		if (this.loading) return;
+	/** Keeps the games up to date while the page is visible. Returns a function that stops it. */
+	watch(canDownload: () => boolean): () => void {
+		const update = () => {
+			if (document.hidden || !this.#username || !this.#isOld || !canDownload()) return;
+			void this.#download(true);
+		};
+		update();
+		const timer = setInterval(update, MAX_AGE);
+		document.addEventListener('visibilitychange', update);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener('visibilitychange', update);
+		};
+	}
+
+	refresh() {
+		return this.#download(false);
+	}
+
+	/** Makes way for other downloads, because Chess.com may refuse parallel requests. */
+	cancel() {
+		this.#request?.abort();
+		this.#request = undefined;
+	}
+
+	get #isOld() {
+		// Timers can be a little early.
+		return Date.now() - this.#updatedAt > MAX_AGE - 1000;
+	}
+
+	async #download(quiet: boolean) {
+		if (!quiet) this.#error = '';
+		if (this.#request) {
+			this.#quiet &&= quiet;
+			return;
+		}
 		const request = new AbortController();
 		this.#request = request;
-		this.#error = '';
+		this.#quiet = quiet;
 		try {
 			const games = await fetchRecentGames(this.#username, request.signal);
 			if (request.signal.aborted) return;
-			const first = this.#games.length === 0;
-			this.#games = games;
-			if (first) this.#onselect(games[0]);
+			this.#update(games);
 		} catch (cause) {
 			if (request.signal.aborted) return;
 			if (!(cause instanceof ChessComError)) throw cause;
-			this.#error = cause.message;
+			if (!this.#quiet) this.#error = cause.message;
 		} finally {
 			if (this.#request === request) this.#request = undefined;
 		}
+	}
+
+	#update(games: Game[]) {
+		this.#updatedAt = Date.now();
+		const isSame =
+			games.length === this.#games.length &&
+			games.every(({ url }, index) => url === this.#games[index].url);
+		if (!isSame) this.#games = games;
 	}
 
 	/** Returns what went wrong, if anything. The player only changes once their games are in. */
@@ -89,26 +136,21 @@ export class RecentGames {
 		try {
 			const games = await fetchRecentGames(name, signal);
 			if (signal.aborted) return;
-			this.#cancel();
+			this.cancel();
 			this.#username = name;
+			this.#update(games);
 			saveUsername(name);
 			this.#error = '';
 			if (this.#onplayer) {
 				this.#onplayer();
 				return;
 			}
-			this.#games = games;
 			this.#open = true;
-			this.#onselect(games[0]);
+			this.#onopen();
 		} catch (cause) {
 			if (signal.aborted) return;
 			if (!(cause instanceof ChessComError)) throw cause;
 			return cause.message;
 		}
-	}
-
-	#cancel() {
-		this.#request?.abort();
-		this.#request = undefined;
 	}
 }

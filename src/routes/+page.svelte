@@ -54,8 +54,10 @@
 
 	const library = new Library();
 	let addingStudy = $state(false);
-	const recent = new RecentGames(openGame);
+	const recent = new RecentGames(openPatterns);
 	const finder = new GapFinder();
+	// Starts only once, whatever it looks at.
+	$effect(() => untrack(() => recent.watch(() => !finder.loading)));
 	const patterns = new PatternView(
 		() => recent.games,
 		() => recent.username,
@@ -113,7 +115,7 @@
 	});
 
 	// Reviewing all games only goes on while there's no game that needs the engine.
-	const isIdle = $derived(showsPatterns || practice !== undefined);
+	const isIdle = $derived(recent.games.length > 0 && (showsPatterns || practice !== undefined));
 	$effect(() => {
 		if (!isIdle) return;
 		untrack(() => patterns.bulk.resume());
@@ -161,6 +163,11 @@
 		return review;
 	}
 
+	function openPatterns() {
+		patterns.tab = 'patterns';
+		detour = patterns;
+	}
+
 	function practise(name: string, moments: Found[]) {
 		const practice = new Practice(name, moments, recent.games, () => (detour = patterns));
 		if (practice.retry.total > 0) detour = practice;
@@ -177,6 +184,7 @@
 			return;
 		}
 		recent.close();
+		recent.cancel();
 		detour = undefined;
 		finder.show(recent.username, library.studies);
 	}
