@@ -18,7 +18,7 @@ interface LabelStyle {
 	name: string;
 	color: string;
 	icon: string;
-	/** Whether to mark it on the graph. */
+	/** Whether it stands out on the graph and on the board. */
 	notable?: boolean;
 }
 
@@ -35,6 +35,12 @@ export const LABEL_STYLES: Record<Label, LabelStyle> = {
 	mistake: { name: 'Mistake', color: '#ffa459', icon: mistake, notable: true },
 	blunder: { name: 'Blunder', color: '#fa412d', icon: blunder, notable: true }
 };
+
+/** The color for the squares of a move, if it stands out. */
+export function squareColor(label: Label | undefined): string | undefined {
+	const style = label && LABEL_STYLES[label];
+	return style?.notable ? style.color : undefined;
+}
 
 /** The icon on a square's top right corner. */
 export function iconShape(square: SquareName, label: Label): DrawShape {

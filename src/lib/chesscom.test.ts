@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	fetchMonths,
 	fetchPastGames,
+	fetchRatings,
 	fetchRecentGames,
 	latestGames,
 	MAX_GAMES,
@@ -67,6 +68,30 @@ describe('latestGames', () => {
 		expect(latestGames([apiGame({ white: agreed, black: agreed })], 'me', 1)[0].result).toBe(
 			'drew'
 		);
+	});
+});
+
+describe('fetchRatings', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('takes the rating after each rated game of standard chess', async () => {
+		const me = { username: 'Me', result: 'win', rating: 1500 };
+		const games = [
+			apiGame({ rated: true, time_class: 'blitz', white: me }),
+			apiGame({
+				rated: true,
+				time_class: 'rapid',
+				black: { ...me, rating: 1600 },
+				white: { ...me, username: 'Rival' }
+			}),
+			apiGame({ rated: false, white: me }),
+			apiGame({ rated: true, rules: 'chess960', white: me })
+		];
+		vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ games })));
+		expect(await fetchRatings('month', 'me')).toEqual([
+			{ speed: 'blitz', rating: 1500, endedAt: 1_000_000 },
+			{ speed: 'rapid', rating: 1600, endedAt: 1_000_000 }
+		]);
 	});
 });
 

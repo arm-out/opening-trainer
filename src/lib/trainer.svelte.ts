@@ -36,6 +36,8 @@ export interface BoardView {
 	turn: Color;
 	check: boolean;
 	lastMove?: [SquareName, SquareName];
+	/** The color of the last move's squares, if it isn't the usual one. */
+	lastMoveColor?: string;
 	/** The side the user can move or premove. The board is locked without one. */
 	movable?: Color;
 	/** The user's legal moves, if it's their turn. */

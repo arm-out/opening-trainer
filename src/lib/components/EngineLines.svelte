@@ -1,9 +1,9 @@
 <script lang="ts">
+	import ScoreBadge from '#lib/components/ScoreBadge.svelte';
 	import { fullEngineFile } from '#lib/full-engine.svelte.ts';
 	import { type Analysis, LiveEngine } from '#lib/live-engine.svelte.ts';
 	import { toMoves } from '#lib/moves.ts';
 	import { toMoveText } from '#lib/opening.ts';
-	import { formatScore } from '#lib/review.ts';
 	import { FULL_SIZE } from '#lib/stockfish.ts';
 	import { onMount } from 'svelte';
 
@@ -39,7 +39,7 @@
 		return evaluation.lines.map((line) => {
 			const moves = toMoves(position, line.moves.slice(0, MAX_MOVES));
 			return {
-				score: formatScore(line.score, position.turn),
+				score: line.score,
 				moves,
 				text: toMoveText(position, moves)
 			};
@@ -53,7 +53,7 @@
 <!-- Every part has a fixed height, so that nothing below it moves. -->
 <section aria-label="Engine" class="shrink-0 border-[0.5px] border-white/25 text-sm text-white/70">
 	<p class="flex h-12 items-center gap-2 px-3">
-		<span class="text-lg text-white tabular-nums">{lines[0]?.score ?? '…'}</span>
+		<ScoreBadge score={lines[0]?.score} turn={position.turn} class="min-w-14 px-1.5 text-lg" />
 		<span class="ml-auto truncate text-xs text-white/40">
 			{#if engine?.failed}
 				<span class="text-red-300">The engine stopped working.</span>
@@ -74,7 +74,7 @@
 						class="flex h-6 w-full cursor-pointer items-center gap-2 px-3 text-left text-xs hover:bg-white/5 hover:text-white focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-white/60"
 						onclick={() => analysis.choose(moves)}
 					>
-						<span class="w-9 shrink-0 text-white tabular-nums">{score}</span>
+						<ScoreBadge {score} turn={position.turn} class="w-10 shrink-0" />
 						<span class="truncate">{text}</span>
 					</button>
 				</li>

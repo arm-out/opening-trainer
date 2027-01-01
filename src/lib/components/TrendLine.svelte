@@ -1,11 +1,20 @@
 <script lang="ts">
-	import type { Trend } from '#lib/progress.ts';
+	import type { TrendPoint } from '#lib/progress.ts';
 
-	let { trend, label }: { trend: Trend; label: string } = $props();
+	interface Props {
+		points: TrendPoint[];
+		format: (value: number) => string;
+		/** The smallest range to show, so that small changes look small. */
+		range: number;
+		/** Whether the points are spaced by when they were, instead of evenly. */
+		byTime?: boolean;
+		label: string;
+	}
 
-	const { points, format, range } = $derived(trend);
+	let { points, format, range, byTime = false, label }: Props = $props();
 
 	const date = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' });
+	const fullDate = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
 	let width = $state(0);
 	let hovered = $state<number>();
 
@@ -17,19 +26,22 @@
 		return { size, bottom: (low + high - size) / 2 };
 	});
 	/** In percent of the width and height. */
-	const marks = $derived(
-		points.map(({ value }, index) => ({
-			x: (index / (points.length - 1)) * 100,
+	const marks = $derived.by(() => {
+		const start = points[0]?.endedAt ?? 0;
+		const duration = (points.at(-1)?.endedAt ?? 0) - start;
+		return points.map(({ value, endedAt }, index) => ({
+			x: (byTime ? (endedAt - start) / duration : index / (points.length - 1)) * 100,
 			y: 100 - ((value - scale.bottom) / scale.size) * 100
-		}))
-	);
+		}));
+	});
 	const shown = $derived(hovered === undefined ? undefined : points.at(hovered));
 	const mark = $derived(marks.at(hovered ?? -1));
 
 	function handlePointermove({ currentTarget, clientX }: PointerEvent) {
 		const { left } = (currentTarget as HTMLElement).getBoundingClientRect();
-		const index = Math.round(((clientX - left) / width) * (points.length - 1));
-		hovered = Math.min(Math.max(index, 0), points.length - 1);
+		const x = ((clientX - left) / width) * 100;
+		const distances = marks.map((mark) => Math.abs(mark.x - x));
+		hovered = distances.indexOf(Math.min(...distances));
 	}
 </script>
 
@@ -68,7 +80,9 @@
 				style:left={`${mark.x}%`}
 			>
 				{format(shown.value)}
-				<span class="text-white/50">by {date.format(shown.endedAt)}</span>
+				<span class="text-white/50">
+					{byTime ? `on ${fullDate.format(shown.endedAt)}` : `by ${date.format(shown.endedAt)}`}
+				</span>
 			</span>
 		{/if}
 		<span

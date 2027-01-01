@@ -4,6 +4,8 @@ import type { Game } from '#lib/chesscom.ts';
 import { digests } from '#lib/digests.svelte.ts';
 import { countPatterns, type Found } from '#lib/patterns.ts';
 import { findTrends } from '#lib/progress.ts';
+import { RatingHistory } from '#lib/rating-history.svelte.ts';
+import { findRatingTrend } from '#lib/ratings.ts';
 import type { Repertoire } from '#lib/repertoire.ts';
 import { savedReviews } from '#lib/saved-reviews.svelte.ts';
 import type { Annotation, BoardView } from '#lib/trainer.svelte.ts';
@@ -11,6 +13,7 @@ import type { Annotation, BoardView } from '#lib/trainer.svelte.ts';
 /** What the user's last games have in common, and whether they're getting better. */
 export class PatternView {
 	readonly bulk: BulkReview;
+	readonly #ratings = new RatingHistory();
 	readonly annotations: Annotation[] = [];
 	readonly view: BoardView = {
 		fen: INITIAL_FEN,
@@ -43,7 +46,10 @@ export class PatternView {
 	/** The speeds the user plays, most frequent first. */
 	readonly speeds = $derived.by(() => {
 		const counts: Record<string, number> = {};
-		for (const [, { speed }] of this.#history) counts[speed] = (counts[speed] ?? 0) + 1;
+		const unknown = this.#games().filter(({ url }) => !digests.has(url));
+		for (const { speed } of [...this.#history.map(([, digest]) => digest), ...unknown]) {
+			counts[speed] = (counts[speed] ?? 0) + 1;
+		}
 		return Object.keys(counts)
 			.filter(Boolean)
 			.sort((a, b) => counts[b] - counts[a]);
@@ -82,6 +88,22 @@ export class PatternView {
 	}
 
 	readonly progress = $derived.by(() => findTrends(this.#compared));
+
+	/** Missing until the ratings are in, and null if there are none. */
+	readonly rating = $derived.by(() => {
+		const games = this.#ratings.of(this.#player());
+		const ofSpeed = games?.filter(({ speed }) => speed === this.progressSpeed);
+		return ofSpeed && (findRatingTrend(ofSpeed) ?? null);
+	});
+
+	get ratingError() {
+		return this.#ratings.error;
+	}
+
+	/** Returns a function that stops it. */
+	loadRatings() {
+		return this.#ratings.load(this.#player());
+	}
 
 	get selected() {
 		return this.#selected;

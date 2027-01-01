@@ -1,9 +1,10 @@
 <script lang="ts">
 	import MoveRating from '#lib/components/MoveRating.svelte';
+	import ScoreBadge from '#lib/components/ScoreBadge.svelte';
 	import type { GameReview } from '#lib/game-review.svelte.ts';
 	import { describePurpose, explain, praise } from '#lib/explain.ts';
 	import { toMoveText } from '#lib/opening.ts';
-	import { formatScore, hasBetterMove } from '#lib/review.ts';
+	import { hasBetterMove } from '#lib/review.ts';
 
 	let { review }: { review: GameReview } = $props();
 
@@ -13,7 +14,7 @@
 		[ply - 1, ply].map((ply) => {
 			const score = review.evaluations[ply]?.lines[0].score;
 			const { turn } = review.moves[ply - 1]?.after ?? review.game.opening.start;
-			return score && formatScore(score, turn);
+			return { score, turn };
 		})
 	);
 	const reason = $derived(verdict?.reason);
@@ -47,7 +48,13 @@
 			<p class="flex flex-wrap items-center gap-x-2 gap-y-1">
 				<MoveRating move={lastMove} label={verdict.label} />
 				<span class="ml-auto text-xs whitespace-nowrap text-white/40 tabular-nums">
-					{review.rechecking && hasBetterMove(verdict.label) ? 'Rechecking…' : scores.join(' → ')}
+					{#if review.rechecking && hasBetterMove(verdict.label)}
+						Rechecking…
+					{:else}
+						<ScoreBadge {...scores[0]} class="min-w-9 px-1" />
+						→
+						<ScoreBadge {...scores[1]} class="min-w-9 px-1" />
+					{/if}
 				</span>
 			</p>
 			{#if reason}

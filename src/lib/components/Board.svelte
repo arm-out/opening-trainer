@@ -56,7 +56,11 @@
 	};
 </script>
 
-<div {@attach board} class="board @container aspect-square w-full"></div>
+<div
+	{@attach board}
+	class="board @container aspect-square w-full"
+	style:--last-move={view.lastMoveColor}
+></div>
 
 <style>
 	.board {
@@ -67,6 +71,14 @@
 	.board :global(cg-board) {
 		background: repeating-conic-gradient(var(--dark-square) 0 25%, var(--light-square) 0 50%) 0 0 /
 			25% 25%;
+	}
+
+	/* The states that aren't about the last move keep their own color. */
+	.board
+		:global(
+			square.last-move:not(.selected, .current-premove, .move-dest:hover, .premove-dest:hover)
+		) {
+		background-color: color-mix(in srgb, var(--last-move, rgb(155 199 0 / 55%)) 75%, transparent);
 	}
 
 	.board :global(coords coord:nth-child(n)) {

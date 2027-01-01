@@ -48,7 +48,7 @@
 						: 'these'}
 			</button>
 		{/if}
-		<ul class="max-h-48 overflow-y-auto">
+		<ul>
 			{#each moments as moment (`${moment.url} ${moment.ply} ${'outcome' in moment ? moment.outcome : ''}`)}
 				{const game = $derived(patterns.gameOf(moment))}
 				{#if game}
@@ -75,9 +75,11 @@
 
 <section
 	aria-label="Patterns and progress"
-	class="shrink-0 border-[0.5px] border-white/25 text-sm text-white/70"
+	class="flex h-[70dvh] shrink-0 flex-col border-[0.5px] border-white/25 text-sm text-white/70 lg:h-(--board-size)"
 >
-	<header class="flex h-12 items-center justify-between border-b-[0.5px] border-white/25 px-3">
+	<header
+		class="flex h-12 shrink-0 items-center justify-between border-b-[0.5px] border-white/25 px-3"
+	>
 		<div role="group" aria-label="What to show" class="flex gap-4">
 			{#each ['patterns', 'progress'] as const as tab (tab)}
 				<button
@@ -131,7 +133,7 @@
 		<div
 			role="group"
 			aria-label="Speed"
-			class="flex flex-wrap gap-x-3 gap-y-1 px-3 pt-3 text-xs text-white/40"
+			class="flex flex-wrap gap-x-3 gap-y-1 border-b-[0.5px] border-white/25 px-3 py-2 text-xs text-white/40"
 		>
 			{#each [undefined, ...speeds] as speed (speed)}
 				<button
@@ -146,74 +148,78 @@
 		</div>
 	{/if}
 
-	{#if patterns.tab === 'progress'}
-		<ProgressPanel {patterns} />
-	{:else}
-		{#if mistakes.length === 0 && tactics.length === 0}
-			<p class="p-3 text-white/50">
-				{left > 0
-					? 'Nothing stands out yet. It takes more reviewed games to see what they have in common.'
-					: 'Nothing came up often enough to be a pattern.'}
-			</p>
-		{/if}
-		{#if mistakes.length > 0}
-			<h3 class="px-3 pt-3 pb-1 text-xs text-white/40">What goes wrong</h3>
-			<ul>
-				{#each mistakes as row (row.id)}
-					<li>
-						<button
-							type="button"
-							aria-expanded={patterns.selected === row.id}
-							class={[buttonClass, 'aria-expanded:bg-white/5 aria-expanded:text-white']}
-							onclick={() => patterns.toggle(row.id)}
-						>
-							<span class="flex justify-between gap-2">
-								{row.name}
-								<span class="text-white tabular-nums">{row.moments.length}</span>
-							</span>
-							{@render bar(row.moments.length / most, 'bg-violet-500')}
-						</button>
-						{#if patterns.selected === row.id}{@render examples(row)}{/if}
-					</li>
-				{/each}
-			</ul>
-		{/if}
-		{#if tactics.length > 0}
-			<h3 class="px-3 pt-3 pb-1 text-xs text-white/40">Tactics</h3>
-			<ul>
-				{#each tactics as row (row.id)}
-					{const chances = $derived(row.found + row.missed)}
-					<li>
-						<button
-							type="button"
-							aria-expanded={patterns.selected === row.id}
-							class={[buttonClass, 'aria-expanded:bg-white/5 aria-expanded:text-white']}
-							onclick={() => patterns.toggle(row.id)}
-						>
-							<span class="flex justify-between gap-2">
-								{row.name}
-								{#if chances > 0}
-									<span class="whitespace-nowrap text-white tabular-nums">
-										found {row.found} of {chances}
+	{#key patterns.tab}
+		<div class="min-h-0 flex-1 overflow-y-auto">
+			{#if patterns.tab === 'progress'}
+				<ProgressPanel {patterns} />
+			{:else}
+				{#if mistakes.length === 0 && tactics.length === 0}
+					<p class="p-3 text-white/50">
+						{left > 0
+							? 'Nothing stands out yet. It takes more reviewed games to see what they have in common.'
+							: 'Nothing came up often enough to be a pattern.'}
+					</p>
+				{/if}
+				{#if mistakes.length > 0}
+					<h3 class="px-3 pt-3 pb-1 text-xs text-white/40">What goes wrong</h3>
+					<ul>
+						{#each mistakes as row (row.id)}
+							<li>
+								<button
+									type="button"
+									aria-expanded={patterns.selected === row.id}
+									class={[buttonClass, 'aria-expanded:bg-white/5 aria-expanded:text-white']}
+									onclick={() => patterns.toggle(row.id)}
+								>
+									<span class="flex justify-between gap-2">
+										{row.name}
+										<span class="text-white tabular-nums">{row.moments.length}</span>
 									</span>
-								{/if}
-							</span>
-							{#if chances > 0}{@render bar(row.found / chances, 'bg-violet-500')}{/if}
-							{#if row.allowed > 0}
-								<span class="mt-1 block text-xs text-white/40">
-									Allowed your opponents {row.allowed}
-								</span>
-							{/if}
-						</button>
-						{#if patterns.selected === row.id}{@render examples(row)}{/if}
-					</li>
-				{/each}
-			</ul>
-		{/if}
-		{#if unexplained > 0}
-			<p class="px-3 pt-2 pb-3 text-xs text-white/40">
-				{unexplained} of your {mistakeCount} mistakes have no clear cause, so they aren't listed.
-			</p>
-		{/if}
-	{/if}
+									{@render bar(row.moments.length / most, 'bg-violet-500')}
+								</button>
+								{#if patterns.selected === row.id}{@render examples(row)}{/if}
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				{#if tactics.length > 0}
+					<h3 class="px-3 pt-3 pb-1 text-xs text-white/40">Tactics</h3>
+					<ul>
+						{#each tactics as row (row.id)}
+							{const chances = $derived(row.found + row.missed)}
+							<li>
+								<button
+									type="button"
+									aria-expanded={patterns.selected === row.id}
+									class={[buttonClass, 'aria-expanded:bg-white/5 aria-expanded:text-white']}
+									onclick={() => patterns.toggle(row.id)}
+								>
+									<span class="flex justify-between gap-2">
+										{row.name}
+										{#if chances > 0}
+											<span class="whitespace-nowrap text-white tabular-nums">
+												found {row.found} of {chances}
+											</span>
+										{/if}
+									</span>
+									{#if chances > 0}{@render bar(row.found / chances, 'bg-violet-500')}{/if}
+									{#if row.allowed > 0}
+										<span class="mt-1 block text-xs text-white/40">
+											Allowed your opponents {row.allowed}
+										</span>
+									{/if}
+								</button>
+								{#if patterns.selected === row.id}{@render examples(row)}{/if}
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				{#if unexplained > 0}
+					<p class="px-3 pt-2 pb-3 text-xs text-white/40">
+						{unexplained} of your {mistakeCount} mistakes have no clear cause, so they aren't listed.
+					</p>
+				{/if}
+			{/if}
+		</div>
+	{/key}
 </section>

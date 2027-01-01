@@ -4,7 +4,7 @@ import type { SquareName } from 'chessops/types';
 import { makeUci } from 'chessops/util';
 import type { Evaluation } from '#lib/engine.ts';
 import { evaluateGame } from '#lib/evaluate-game.ts';
-import { iconShape } from '#lib/labels.ts';
+import { iconShape, squareColor } from '#lib/labels.ts';
 import { moveBetween } from '#lib/moves.ts';
 import type { OpeningMove } from '#lib/opening.ts';
 import { hasBetterMove, judge, type Verdict } from '#lib/review.ts';
@@ -148,6 +148,7 @@ export class Retry {
 			turn: position.turn,
 			check: position.isCheck(),
 			lastMove: lastMove && [lastMove.from, lastMove.to],
+			lastMoveColor: squareColor(label),
 			movable: finding ? position.turn : undefined,
 			dests: finding ? chessgroundDests(position) : undefined,
 			shapes

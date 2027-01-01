@@ -9,7 +9,7 @@ import { digests } from '#lib/digests.svelte.ts';
 import type { Evaluation } from '#lib/engine.ts';
 import { evaluateGame } from '#lib/evaluate-game.ts';
 import { mergeMoves, type MoveTree } from '#lib/explorer.ts';
-import { iconShape } from '#lib/labels.ts';
+import { iconShape, squareColor } from '#lib/labels.ts';
 import { moveBetween, toMoves } from '#lib/moves.ts';
 import { type OpeningMove, parseOpening } from '#lib/opening.ts';
 import { checkPrep, departureShapes, optionFor, type PrepCheck } from '#lib/prep.ts';
@@ -266,13 +266,14 @@ export class GameReview implements ReviewedGame {
 
 	get view(): BoardView {
 		if (this.#retry) return this.#retry.view;
-		const { position, lastMove } = this;
+		const { position, lastMove, verdict } = this;
 		return {
 			fen: makeFen(position.toSetup()),
 			orientation: this.game.side,
 			turn: position.turn,
 			check: position.isCheck(),
 			lastMove: lastMove && [lastMove.from, lastMove.to],
+			lastMoveColor: squareColor(verdict?.label),
 			movable: position.isEnd() ? undefined : position.turn,
 			dests: position.isEnd() ? undefined : chessgroundDests(position),
 			shapes: this.trying ? this.#lineShapes : [...this.#verdictShapes, ...this.#prepShapes]

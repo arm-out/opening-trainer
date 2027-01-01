@@ -44,18 +44,34 @@ export interface PastGame {
 	endedAt: Date;
 }
 
+/** What a game did to the player's rating. */
+export interface RatedGame {
+	speed: string;
+	/** After the game. */
+	rating: number;
+	/** In milliseconds. */
+	endedAt: number;
+}
+
 /** How much of the older games to keep, in moves by either side. */
 const MAX_PLIES = 80;
+
+interface ApiPlayer {
+	username: string;
+	result: string;
+	rating?: number;
+}
 
 interface ApiGame {
 	url: string;
 	pgn?: string;
 	rules: string;
+	rated?: boolean;
 	time_class?: string;
 	/** In seconds. */
 	end_time: number;
-	white: { username: string; result: string };
-	black: { username: string; result: string };
+	white: ApiPlayer;
+	black: ApiPlayer;
 }
 
 /** Reads a username, or the one in a link to a Chess.com profile. */
@@ -108,6 +124,23 @@ export async function fetchPastGames(
 		});
 }
 
+/** Downloads the ratings that a player had in a month. Variants have ratings of their own. */
+export async function fetchRatings(
+	month: string,
+	username: string,
+	signal?: AbortSignal
+): Promise<RatedGame[]> {
+	const { games } = await request<{ games: ApiGame[] }>(month, signal);
+	return games.flatMap((game) => {
+		const { rating } = game[sideOf(game, username)];
+		if (game.rules !== 'chess' || !game.rated || rating === undefined) return [];
+		return [{ speed: game.time_class ?? '', rating, endedAt: game.end_time * 1000 }];
+	});
+}
+
+const sideOf = ({ white }: ApiGame, username: string): Color =>
+	white.username.toLowerCase() === username.toLowerCase() ? 'white' : 'black';
+
 /** Reads just the notation, which is a lot faster than parsing thousands of games. */
 function sansOf(pgn: string): string[] {
 	return pgn
@@ -133,7 +166,7 @@ export function latestGames(games: ApiGame[], username: string, limit: number): 
 
 /** What a game was from the player's side. */
 function summarize(game: ApiGame, username: string): Omit<Game, 'opening'> {
-	const side = game.white.username.toLowerCase() === username.toLowerCase() ? 'white' : 'black';
+	const side = sideOf(game, username);
 	const opponent = game[side === 'white' ? 'black' : 'white'];
 	return {
 		url: game.url,

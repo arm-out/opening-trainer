@@ -18,18 +18,18 @@
 			onclick: onexplore
 		},
 		{
-			id: 'review',
-			name: 'Review',
-			title: 'Review my last games',
-			icon: 'M11 3a8 8 0 1 0 0 16a8 8 0 1 0 0-16m10 18-4.3-4.3M8 11l2 2 4-4',
-			onclick: onreview
-		},
-		{
 			id: 'gaps',
 			name: 'Gaps',
 			title: 'Find gaps in my repertoire from all my games',
 			icon: 'M4 6h16M4 12h11M4 18h6',
 			onclick: ongaps
+		},
+		{
+			id: 'review',
+			name: 'Review',
+			title: 'Review my last games',
+			icon: 'M11 3a8 8 0 1 0 0 16a8 8 0 1 0 0-16m10 18-4.3-4.3M8 11l2 2 4-4',
+			onclick: onreview
 		}
 	]);
 </script>
