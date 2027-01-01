@@ -1,6 +1,6 @@
 <script lang="ts">
 	import MoveRating from '#lib/components/MoveRating.svelte';
-	import { explain } from '#lib/labels.ts';
+	import { describeBest, explain } from '#lib/explain.ts';
 	import { toMoveText } from '#lib/opening.ts';
 	import type { Retry } from '#lib/retry.svelte.ts';
 
@@ -9,6 +9,9 @@
 	const { phase, guess, played, better, score } = $derived(retry);
 
 	const best = $derived(better.at(0));
+	const bestText = $derived(
+		played.verdict && describeBest(played.verdict, played.move.color, { user: played.move.color })
+	);
 	const isBest = $derived(guess?.move.san === best?.san);
 	const betterText = $derived(
 		// Enough to show the idea.
@@ -34,7 +37,9 @@
 					: 'You can retry them as often as you like.'}
 			</p>
 		{:else if phase === 'shown'}
-			<p>The best move was <span class="text-white">{best?.label}</span></p>
+			<p>
+				The best move was <span class="text-white">{best?.label}</span>{#if bestText}, which {bestText}.{/if}
+			</p>
 			<p class="text-xs text-white/50">{betterText}</p>
 		{:else if guess}
 			<p class="flex h-5 items-center gap-2">
@@ -51,7 +56,12 @@
 				<p>That's the best move here.</p>
 			{:else if phase === 'finding'}
 				{#if guess.verdict?.reason}
-					<p>{explain(guess.verdict.reason, guess.move.color)}</p>
+					<p>
+						{explain(guess.verdict.reason, guess.move.color, {
+							user: guess.move.color,
+							hint: true
+						})}
+					</p>
 				{/if}
 				<p>{guess.repeated ? "That's what you played in the game. Try again." : 'Try again.'}</p>
 			{/if}

@@ -14,11 +14,39 @@ import { type OpeningMove, parseOpening } from '#lib/opening.ts';
 import { checkPrep, departureShapes, optionFor, type PrepCheck } from '#lib/prep.ts';
 import type { Repertoire } from '#lib/repertoire.ts';
 import { Retry } from '#lib/retry.svelte.ts';
-import { accuracyOf, hasBetterMove, isMistake, judge, type Verdict } from '#lib/review.ts';
-import { savedReviews } from '#lib/saved-reviews.svelte.ts';
+import {
+	accuracyOf,
+	hasBetterMove,
+	isMistake,
+	judge,
+	keyMoments,
+	type Verdict
+} from '#lib/review.ts';
+import { RECHECK_NODES, type ReviewEvaluation, savedReviews } from '#lib/saved-reviews.svelte.ts';
 import { cardsIn } from '#lib/schedule.ts';
 import { playSound } from '#lib/sound.ts';
+import type { Tactic } from '#lib/tactics.ts';
 import type { Annotation, BoardView } from '#lib/trainer.svelte.ts';
+
+/** How often to look for more positions to search again. */
+const MAX_ROUNDS = 3;
+/** How much of a line to show without a reason. Odd, so that it ends with the side it's good for. */
+const SHOWN_PLIES = 5;
+
+/** What one of the moves in a line is aimed at. */
+type Aim = Pick<Tactic, 'index' | 'targets'>;
+
+/** A line that's played on the board to show something. */
+interface ShownLine {
+	title: string;
+	moves: OpeningMove[];
+	aim?: Aim;
+	brush: string;
+}
+
+/** Circles around the pieces a move is aimed at. */
+const targetShapes = ({ aim, brush }: ShownLine): DrawShape[] =>
+	aim?.targets.map(({ square }) => ({ orig: square, brush })) ?? [];
 
 /** Steps through a game with the verdict on every move, and lets the user try other moves. */
 export class GameReview {
@@ -29,7 +57,9 @@ export class GameReview {
 	readonly forgotten: string[];
 	readonly #tree: MoveTree;
 	readonly #request = new AbortController();
-	#evaluations = $state.raw<(Evaluation | undefined)[]>([]);
+	#evaluations = $state.raw<(ReviewEvaluation | undefined)[]>([]);
+	/** The positions that are being searched again. */
+	#rechecking = $state.raw<number[]>([]);
 	#verdicts = $state.raw<(Verdict | undefined)[]>([]);
 	#error = $state('');
 	/** How many of the game's moves are on the board. */
@@ -37,6 +67,10 @@ export class GameReview {
 	/** Moves the user tried from there, and how many of those are on the board. */
 	#tried = $state.raw<OpeningMove[]>([]);
 	#triedPly = $state(0);
+	/** The moves that were tried, if they're a line that's being shown. */
+	#line = $state.raw<ShownLine>();
+	/** Where to go back to, if the moves that were tried start somewhere else. */
+	#origin = $state<number>();
 	/** What the live engine found last. */
 	#live = $state.raw<{ position: Position; evaluation: Evaluation }>();
 	#retry = $state.raw<Retry>();
@@ -60,6 +94,7 @@ export class GameReview {
 		if (saved?.length === this.moves.length + 1) {
 			this.#evaluations = saved;
 			this.#verdicts = this.moves.map((_, ply) => this.#judge(ply));
+			void this.#recheck();
 		} else void this.#evaluate();
 	}
 
@@ -113,6 +148,11 @@ export class GameReview {
 		return this.progress === 1;
 	}
 
+	/** Whether the verdict on the last move can still change. */
+	get rechecking() {
+		return this.#rechecking.includes(this.#ply) || this.#rechecking.includes(this.#ply - 1);
+	}
+
 	/** Whether the live engine can run. The review needs the computer for itself. */
 	get active() {
 		return this.done || this.trying;
@@ -161,6 +201,61 @@ export class GameReview {
 		return hasBetterMove(this.verdict?.label) ? this.betterThan(this.#ply - 1) : [];
 	}
 
+	/** The line that shows why the last move was a mistake, if it was one. */
+	get proof(): (ShownLine & { missed: boolean }) | undefined {
+		const { verdict, lastMove } = this;
+		if (!verdict || !lastMove || !isMistake(verdict.label)) return undefined;
+		const { reason } = verdict;
+		const missed = reason?.type.startsWith('misses') ?? false;
+		const ply = missed ? this.#ply - 1 : this.#ply;
+		const [best] = this.#evaluations[ply]?.lines ?? [];
+		let length = SHOWN_PLIES;
+		let aim: Aim | undefined;
+		if (reason && 'win' in reason) {
+			length = Math.max(reason.win.length, 3);
+			aim = reason.win.tactic;
+		} else if (reason && 'threat' in reason) {
+			length = 3;
+			aim = { index: 0, targets: reason.threat.targets };
+		} else if (reason) length = reason.moves * 2 - 1;
+		const moves = best ? toMoves(this.positionAt(ply), best.moves.slice(0, length)) : [];
+		if (moves.length === 0) return undefined;
+		return {
+			title: `${missed ? 'Instead of' : 'After'} ${lastMove.label}`,
+			moves,
+			aim,
+			brush: missed ? 'green' : 'red',
+			missed
+		};
+	}
+
+	/** The line that's being shown, and how many of its moves are on the board. */
+	get line() {
+		if (!this.trying || this.#tried !== this.#line?.moves) return undefined;
+		return { ...this.#line, ply: this.#triedPly };
+	}
+
+	/** Plays the first move of the line that shows why the last move was a mistake. */
+	showProof() {
+		const { proof } = this;
+		if (!proof) return;
+		this.#origin = this.#ply;
+		if (proof.missed) this.#ply -= 1;
+		this.#line = proof;
+		this.#tried = proof.moves;
+		this.#triedPly = 1;
+		this.#playSound();
+	}
+
+	/** Goes back to the game from moves that were tried. */
+	back() {
+		this.goTo(this.#home);
+	}
+
+	get #home() {
+		return this.trying ? (this.#origin ?? this.#ply) : this.#ply;
+	}
+
 	/** What the engine would have played instead of one of the game's moves. */
 	betterThan(index: number): OpeningMove[] {
 		const [best] = this.#evaluations[index]?.lines ?? [];
@@ -178,7 +273,7 @@ export class GameReview {
 			lastMove: lastMove && [lastMove.from, lastMove.to],
 			movable: position.isEnd() ? undefined : position.turn,
 			dests: position.isEnd() ? undefined : chessgroundDests(position),
-			shapes: this.trying ? [] : [...this.#verdictShapes, ...this.#prepShapes]
+			shapes: this.trying ? this.#lineShapes : [...this.#verdictShapes, ...this.#prepShapes]
 		};
 	}
 
@@ -207,6 +302,23 @@ export class GameReview {
 		);
 	}
 
+	/** Which moves turned the game, once it has been reviewed. */
+	get keyMoments(): number[] {
+		return this.done ? keyMoments(this.moves, this.#evaluations, this.#verdicts) : [];
+	}
+
+	/** Goes to the key moment before or after the position on the board. Returns whether it can. */
+	jump(step: -1 | 1): boolean {
+		const plies = this.keyMoments.map((index) => index + 1);
+		if (this.#retry || plies.length === 0) return false;
+		const ply =
+			step === 1
+				? plies.find((ply) => ply > this.#home)
+				: plies.findLast((ply) => ply < this.#home || (ply === this.#home && this.trying));
+		if (ply !== undefined) this.goTo(ply);
+		return true;
+	}
+
 	/** Where the user's next mistake is, starting over after the last one. */
 	get nextMistake(): number | undefined {
 		const plies = this.mistakes.map((index) => index + 1);
@@ -230,7 +342,9 @@ export class GameReview {
 
 	/** Whether there's something to continue to. */
 	get waiting() {
-		return this.#retry ? this.#retry.waiting : !this.atEnd && !this.trying;
+		if (this.#retry) return this.#retry.waiting;
+		const { line } = this;
+		return line ? line.ply < line.moves.length : !this.atEnd && !this.trying;
 	}
 
 	advance() {
@@ -242,7 +356,10 @@ export class GameReview {
 	browse(step: -1 | 1) {
 		if (this.#retry) return;
 		if (this.trying) {
-			this.#triedPly = Math.min(this.#triedPly + step, this.#tried.length);
+			const ply = Math.min(this.#triedPly + step, this.#tried.length);
+			const forward = ply > this.#triedPly;
+			this.#triedPly = ply;
+			if (forward) this.#playSound();
 		} else if (step === 1 && !this.atEnd) {
 			this.#ply += 1;
 			this.#playSound();
@@ -254,6 +371,7 @@ export class GameReview {
 	goTo(ply: number) {
 		this.stopRetry();
 		this.#triedPly = 0;
+		this.#origin = undefined;
 		this.#ply = Math.min(Math.max(ply, 0), this.moves.length);
 	}
 
@@ -273,9 +391,12 @@ export class GameReview {
 	}
 
 	#try(move: OpeningMove) {
-		const next = this.moves[this.#ply];
-		if (!this.trying && next && makeUci(next.move) === makeUci(move.move)) this.#ply += 1;
+		const next = this.line ? this.line.moves[this.line.ply] : this.moves[this.#ply];
+		const follows = next && makeUci(next.move) === makeUci(move.move);
+		if (follows && this.line) this.#triedPly += 1;
+		else if (follows && !this.trying) this.#ply += 1;
 		else {
+			if (!this.trying) this.#origin = undefined;
 			this.#tried = [...this.#tried.slice(0, this.#triedPly), move];
 			this.#triedPly += 1;
 		}
@@ -283,7 +404,7 @@ export class GameReview {
 	}
 
 	async #evaluate() {
-		const positions = [this.game.opening.start, ...this.moves.map(({ after }) => after)];
+		const positions = this.#positions;
 		try {
 			await evaluateGame(positions, this.#request.signal, (index, evaluation) => {
 				this.#evaluations = positions.map((_, other) =>
@@ -298,8 +419,54 @@ export class GameReview {
 			if (!this.#request.signal.aborted) this.#error = "The engine couldn't review this game.";
 			return;
 		}
+		this.#save();
+		await this.#recheck();
+	}
+
+	/** Searches the positions around the mistakes again, which can turn up others. */
+	async #recheck() {
+		const { signal } = this.#request;
+		for (let round = 0; round < MAX_ROUNDS; round += 1) {
+			const unsure = this.#unsure;
+			if (!this.done || unsure.length === 0) break;
+			this.#rechecking = unsure;
+			const found: ReviewEvaluation[] = [];
+			try {
+				await evaluateGame(
+					this.#positions,
+					signal,
+					(index, evaluation) => (found[index] = { ...evaluation, rechecked: true }),
+					// The live engine can be running too.
+					{ nodes: RECHECK_NODES, only: unsure, spare: 2 }
+				);
+			} catch {
+				// The first search is still good enough.
+				break;
+			}
+			if (signal.aborted) return;
+			// All at once, because scores from different searches don't compare well.
+			this.#evaluations = this.#evaluations.map((known, index) => found[index] ?? known);
+			this.#verdicts = this.moves.map((_, ply) => this.#judge(ply));
+			this.#save();
+		}
+		this.#rechecking = [];
+	}
+
+	/** The positions around the mistakes that weren't searched again yet. */
+	get #unsure(): number[] {
+		const around = this.#verdicts.flatMap((verdict, ply) =>
+			hasBetterMove(verdict?.label) ? [ply, ply + 1] : []
+		);
+		return around.filter((index) => !this.#evaluations[index]?.rechecked);
+	}
+
+	get #positions(): Position[] {
+		return [this.game.opening.start, ...this.moves.map(({ after }) => after)];
+	}
+
+	#save() {
 		const evaluations = this.#evaluations.filter((evaluation) => evaluation !== undefined);
-		if (evaluations.length < positions.length) return;
+		if (evaluations.length <= this.moves.length) return;
 		savedReviews.save(this.game.url, { evaluations, accuracy: this.accuracy.own });
 	}
 
@@ -313,15 +480,28 @@ export class GameReview {
 		void playSound(this.lastMove?.capture ? 'capture' : 'move');
 	}
 
-	/** An icon on the move that was played, and an arrow for a better one. */
+	/** An icon on the move that was played, and arrows for a better one and for the best reply. */
 	get #verdictShapes(): DrawShape[] {
-		const { lastMove, verdict, better } = this;
+		const { lastMove, verdict, better, proof } = this;
 		const shapes: DrawShape[] = [];
 		if (better.length > 0) {
 			shapes.push({ orig: better[0].from, dest: better[0].to, brush: 'green' });
 		}
+		if (proof && !proof.missed) {
+			const [reply] = proof.moves;
+			shapes.push({ orig: reply.from, dest: reply.to, brush: 'red' });
+			if (proof.aim?.index === 0) shapes.push(...targetShapes(proof));
+		}
 		if (lastMove && verdict) shapes.push(iconShape(lastMove.to, verdict.label));
 		return shapes;
+	}
+
+	/** Marks what a move in the line that's being shown is aimed at. */
+	get #lineShapes(): DrawShape[] {
+		const { line } = this;
+		if (!line || line.aim?.index !== line.ply - 1) return [];
+		// What was just taken isn't there anymore.
+		return targetShapes(line).filter(({ orig }) => orig !== this.lastMove?.to);
 	}
 
 	/** The move that left the repertoire, next to the moves that are in it. */

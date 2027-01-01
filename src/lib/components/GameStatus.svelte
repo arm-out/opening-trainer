@@ -28,13 +28,13 @@
 			</button>
 		{:else if retry}
 			{review.game.side === 'white' ? 'White' : 'Black'} to move
-		{:else if review.trying}
-			Trying moves
-		{:else if review.error}
+		{:else if review.trying && !review.waiting}
+			{review.line ? 'End of the line' : 'Trying moves'}
+		{:else if review.error && !review.trying}
 			<span class="text-red-300">{review.error}</span>
-		{:else if !review.done}
+		{:else if !review.done && !review.trying}
 			Reviewing… {Math.floor(review.progress * 100)}%
-		{:else if review.atEnd}
+		{:else if review.atEnd && !review.trying}
 			End of the game
 		{:else}
 			<button type="button" class={buttonClass} onclick={() => review.browse(1)}>
@@ -55,7 +55,7 @@
 			</button>
 		{/if}
 	{:else if review.trying}
-		<button type="button" class={buttonClass} onclick={() => review.goTo(review.ply)}>
+		<button type="button" class={buttonClass} onclick={() => review.back()}>
 			Back to the game
 		</button>
 	{:else}

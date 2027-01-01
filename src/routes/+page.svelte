@@ -12,6 +12,7 @@
 	import GapDetails from '#lib/components/GapDetails.svelte';
 	import GapPicker from '#lib/components/GapPicker.svelte';
 	import GapStatus from '#lib/components/GapStatus.svelte';
+	import KeyMoments from '#lib/components/KeyMoments.svelte';
 	import MoveNotation from '#lib/components/MoveNotation.svelte';
 	import MoveVerdict from '#lib/components/MoveVerdict.svelte';
 	import PlayerDialog from '#lib/components/PlayerDialog.svelte';
@@ -189,12 +190,22 @@
 	function handleKeydown(event: KeyboardEvent) {
 		if (addingStudy || recent.asking) return;
 		if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') browse(event);
+		else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') jump(event);
 		else if (event.key === ' ' && !event.repeat) continueTraining(event);
+	}
+
+	const hasModifier = ({ altKey, ctrlKey, metaKey, shiftKey }: KeyboardEvent) =>
+		altKey || ctrlKey || metaKey || shiftKey;
+
+	function jump(event: KeyboardEvent) {
+		if (!gameReview || hasModifier(event)) return;
+		// Otherwise the keys scroll, as usual.
+		if (gameReview.jump(event.key === 'ArrowUp' ? -1 : 1)) event.preventDefault();
 	}
 
 	function browse(event: KeyboardEvent) {
 		// With a modifier these are browser shortcuts, like Cmd+Left to go back a page.
-		if (!player || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+		if (!player || hasModifier(event)) return;
 		event.preventDefault();
 		player.browse(event.key === 'ArrowLeft' ? -1 : 1);
 	}
@@ -344,9 +355,12 @@
 			{:else if gameReview}
 				{#if gameReview.started}
 					<EngineLines analysis={gameReview} />
+				{:else}
+					<ReviewSummary review={gameReview} />
 				{/if}
+				<KeyMoments review={gameReview} />
 				<PrepVerdict review={gameReview} />
-				{#if !gameReview.started || (gameReview.atEnd && !gameReview.trying)}
+				{#if gameReview.started && gameReview.atEnd && !gameReview.trying}
 					<ReviewSummary review={gameReview} />
 				{/if}
 				<MoveVerdict review={gameReview} />

@@ -5,17 +5,18 @@ import {
 	accuracyOf,
 	finalEvaluation,
 	judge,
+	keyMoments,
 	toUci,
 	whiteChances,
 	winningChances
 } from '#lib/review.ts';
 
 /** One score per move that's best, next best and so on, for the side to move. */
-const evaluation = (...lines: [number | Score, string?][]): Evaluation => ({
+const evaluation = (...lines: [number | Score, ...string[]][]): Evaluation => ({
 	depth: 10,
-	lines: lines.map(([score, move]) => ({
+	lines: lines.map(([score, ...moves]) => ({
 		score: typeof score === 'number' ? { cp: score } : score,
-		moves: move ? [move] : []
+		moves
 	}))
 });
 
@@ -148,25 +149,87 @@ describe('judge', () => {
 			evaluation([30, 'f1b5']),
 			evaluation([250, 'c6e5'])
 		);
-		expect(hangs?.reason).toEqual({ type: 'loses-piece', role: 'knight', square: 'e5' });
+		expect(hangs?.reason).toMatchObject({
+			type: 'loses',
+			line: ['3... Nxe5'],
+			win: { won: ['knight'], lost: ['pawn'], tactic: { type: 'takes-undefended' } }
+		});
 		const mate = judgeLast('\n1. f3 e5 2. g4 *', evaluation([-80]), evaluation([{ mate: 1 }]));
-		expect(mate?.reason).toEqual({ type: 'allows-mate', moves: 1 });
+		expect(mate?.reason).toMatchObject({ type: 'allows-mate', moves: 1 });
 		const missed = judgeLast(game, evaluation([{ mate: 2 }]), evaluation([0]));
-		expect(missed?.reason).toEqual({ type: 'misses-mate', moves: 2 });
+		expect(missed?.reason).toMatchObject({ type: 'misses-mate', moves: 2 });
 		const free = judgeLast(
 			'\n1. e4 e5 2. Nf3 Qg5 3. a3 *',
 			evaluation([800, 'f3g5']),
 			evaluation([0, 'g5g6'])
 		);
-		expect(free?.reason).toEqual({ type: 'misses-piece', role: 'queen', square: 'g5' });
+		expect(free?.reason).toMatchObject({ type: 'misses', line: ['3. Nxg5'], win: { gain: 9 } });
 		const pawn = judgeLast(
-			'\n1. e4 e5 2. Nf3 f6 3. a3 d5 4. h3 *',
-			evaluation([100, 'e4d5']),
-			evaluation([100, 'd5e4'])
+			'\n1. e4 e5 2. Nf3 Nf6 3. Bc4 *',
+			evaluation([20, 'b1c3']),
+			evaluation([90, 'f6e4', 'd2d4', 'g7g6'])
 		);
-		expect(pawn?.reason).toBeUndefined();
+		expect(pawn?.reason).toMatchObject({ type: 'loses', line: ['3... Nxe4'] });
+		// It wins the pawn back.
+		const gambit = judgeLast(
+			'\n1. e4 e5 2. Nf3 Nf6 3. Bc4 *',
+			evaluation([20, 'b1c3']),
+			evaluation([90, 'f6e4', 'f3e5', 'd7d5'])
+		);
+		expect(gambit?.reason).toBeUndefined();
+		// The queen was lost whatever White played.
+		const lostAnyway = judgeLast(
+			'\n1. e4 e5 2. Qg4 d5 3. Qg5 a6 4. a3 *',
+			evaluation([-800, 'h2h3', 'd8g5']),
+			evaluation([1000, 'd8g5'])
+		);
+		expect(lostAnyway?.reason).toBeUndefined();
+		// The knights are traded evenly, and then the rook falls.
+		const takesBack = judgeLast(
+			fen('6k1/8/2n3r1/3b4/3N4/8/8/3RK2R b - - 0 1', '1... Nxd4 2. Rxd4'),
+			evaluation([0, 'e1f2']),
+			evaluation([400, 'd5h1'])
+		);
+		expect(takesBack?.reason).toMatchObject({ type: 'loses', win: { won: ['rook'], lost: [] } });
+		// The engine doesn't think that much was lost, so there has to be more to it.
+		const disagrees = judgeLast(
+			'\n1. e4 e5 2. Qg4 d5 3. Qg5 *',
+			evaluation([60, 'g4d1']),
+			evaluation([80, 'd8g5'])
+		);
+		expect(disagrees).toMatchObject({ label: 'mistake', reason: undefined });
 		const unclear = judgeLast(game, evaluation([100, 'd2d4']), evaluation([100, 'g8f6']));
 		expect(unclear).toMatchObject({ label: 'mistake', reason: undefined });
+	});
+});
+
+describe('keyMoments', () => {
+	/** Finds them from White's scores, in centipawns, before the game and after each move. */
+	function find(pgn: string, scores: number[]) {
+		const opening = parseOpening(`[Event "x"]\n\n${pgn}`);
+		if (!opening) throw new Error('No game');
+		const { start } = opening;
+		const [moves] = opening.lines;
+		const evaluations = scores.map((score, ply) => evaluation([ply % 2 === 0 ? score : -score]));
+		const context = { start, moves, evaluations, prepLength: 0 };
+		const verdicts = moves.map((_, ply) => judge(context, ply));
+		return keyMoments(moves, evaluations, verdicts).map((index) => moves[index].label);
+	}
+
+	it("finds both sides' mistakes that changed who was winning", () => {
+		const game = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 *';
+		expect(find(game, [0, 0, 300, 20, 30, -300, -310])).toEqual(['1... e5', '2. Nf3', '3. Bc4']);
+	});
+
+	it('leaves out mistakes that changed nothing', () => {
+		expect(find('1. e4 e5 2. Nf3 *', [0, 0, 500, 260])).toEqual(['1... e5']);
+		expect(find('1. e4 e5 *', [0, 10, 20])).toEqual([]);
+	});
+
+	it('keeps the biggest ones, in the order of the game', () => {
+		const game = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. d3 d6 *';
+		const found = find(game, [0, -200, 300, -300, 400, -400, 500, -500, 600]);
+		expect(found).toEqual(['2... Nc6', '3. Bc4', '3... Nf6', '4. d3', '4... d6']);
 	});
 });
 

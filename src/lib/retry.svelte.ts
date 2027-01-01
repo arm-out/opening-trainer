@@ -136,7 +136,9 @@ export class Retry {
 		if (!move) return;
 		const { played } = this;
 		this.#error = '';
-		if (makeUci(move.move) === makeUci(played.move.move)) {
+		const isSame = makeUci(move.move) === makeUci(played.move.move);
+		// The longer search can find that the move was fine after all.
+		if (isSame && hasBetterMove(played.verdict?.label)) {
 			this.#guess = { move, verdict: played.verdict, repeated: true };
 			void playSound('mistake');
 			return;

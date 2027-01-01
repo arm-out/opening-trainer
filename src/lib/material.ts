@@ -44,6 +44,14 @@ export function bestPrize(position: Position): Prize | undefined {
 	return best;
 }
 
+/** The same position with the other side to move, to see what it threatens. */
+export function pass(position: Position): Position {
+	const passed = position.clone();
+	passed.turn = position.turn === 'white' ? 'black' : 'white';
+	passed.epSquare = undefined;
+	return passed;
+}
+
 function valueAt(position: Position, square: Square): number {
 	const role = position.board.getRole(square);
 	// The king captures last, because nothing can take it back.

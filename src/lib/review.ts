@@ -1,9 +1,18 @@
 import type { Position } from 'chessops/chess';
-import type { Color, Role } from 'chessops/types';
-import { makeSquare, opposite, parseSquare } from 'chessops/util';
+import type { Color } from 'chessops/types';
+import { makeSquare } from 'chessops/util';
 import type { Evaluation, Score } from '#lib/engine.ts';
-import { bestPrize, exchange, valueOf } from '#lib/material.ts';
+import { bestPrize, exchange, pass, valueOf } from '#lib/material.ts';
 import type { OpeningMove } from '#lib/opening.ts';
+import {
+	findMerit,
+	findPurpose,
+	findReason,
+	type Merit,
+	type Purpose,
+	type Reason
+} from '#lib/reasons.ts';
+import { takenBy, type Target } from '#lib/tactics.ts';
 
 /** From best to worst, apart from the first two, which say nothing about how good the move is. */
 export const LABELS = [
@@ -22,22 +31,16 @@ export const LABELS = [
 
 export type Label = (typeof LABELS)[number];
 
-/** Why a move was bad, as far as that can be told for certain. */
-export type Reason =
-	/** It lets the opponent force mate. */
-	| { type: 'allows-mate'; moves: number }
-	/** The player had a forced mate and doesn't anymore. */
-	| { type: 'misses-mate'; moves: number }
-	/** The opponent's best reply wins this piece. */
-	| { type: 'loses-piece'; role: Role; square: string }
-	/** The best move would have won this piece. */
-	| { type: 'misses-piece'; role: Role; square: string };
-
 export interface Verdict {
 	label: Label;
 	/** How many percentage points of winning chances the move gave away. */
 	loss: number;
+	/** Why it was bad. */
 	reason?: Reason;
+	/** What the better move would have done, if the reason doesn't say it. */
+	purpose?: Purpose;
+	/** Why it was great or brilliant. */
+	merit?: Merit;
 }
 
 /** Whether a move is worth looking back at. */
@@ -58,9 +61,6 @@ const ONLY_MOVE = 10;
 const SACRIFICE = 2;
 const NOT_LOST = 45;
 const ALREADY_WON = 90;
-/** A pawn is rarely what made a move bad. */
-const WORTH_MENTIONING = 2;
-
 /** The chances of the side to move, from 0 to 100. This is Lichess's formula. */
 export function winningChances(score: Score): number {
 	// Being mated already is "mate 0".
@@ -125,19 +125,28 @@ export function judge(context: Context, ply: number): Verdict | undefined {
 	if (!hasChoice(before)) return { label: 'forced', loss: 0 };
 
 	if (loss >= GOOD) {
-		const reason = reasonFor(before, move, best, reply);
+		const played = { before, move, best, reply, previous: takenBefore(context, ply) };
+		const reason = findReason(played);
+		const purpose = findPurpose(played, reason);
 		if (loss >= INACCURACY && isMiss(context, ply, chancesAfter)) {
-			return { label: 'miss', loss, reason };
+			return { label: 'miss', loss, reason, purpose };
 		}
 		const label = loss < INACCURACY ? 'inaccuracy' : loss < MISTAKE ? 'mistake' : 'blunder';
-		return { label, loss, reason };
+		return { label, loss, reason, purpose };
 	}
 
 	const secondChances = second && winningChances(second.score);
+	const merit = (gives?: Target) => {
+		const line = { before, move, best, reply, previous: takenBefore(context, ply) };
+		const only = second && onlyMoveFor(chancesAfter, winningChances(second.score));
+		return findMerit(line, second, only, gives);
+	};
 	const wonAnyway = secondChances !== undefined && secondChances >= ALREADY_WON;
 	if (isBest) {
 		if (chancesAfter >= NOT_LOST && !wonAnyway && sacrificed(before, move) >= SACRIFICE) {
-			return { label: 'brilliant', loss };
+			const prize = bestPrize(move.after);
+			const gives = prize && { role: prize.role, square: makeSquare(prize.square) };
+			return { label: 'brilliant', loss, merit: merit(gives) };
 		}
 		const onlyMove = secondChances !== undefined && chances - secondChances >= ONLY_MOVE;
 		// Taking something that's hanging or taking back is often the only good move, but easy to find.
@@ -145,10 +154,50 @@ export function judge(context: Context, ply: number): Verdict | undefined {
 		const easy =
 			exchange(before, move.move.to) > 0 ||
 			(previous?.capture && previous.move.to === move.move.to);
-		const great = onlyMove && !easy;
-		return { label: great ? 'great' : 'best', loss };
+		if (onlyMove && !easy) return { label: 'great', loss, merit: merit() };
+		return { label: 'best', loss };
 	}
 	return { label: loss < EXCELLENT ? 'excellent' : 'good', loss };
+}
+
+/** A side is winning above this, and losing below the opposite. It's about 1.7 pawns. */
+const WINNING = 65;
+
+/** What's gone with any other move, from the chances with this one and with the next best. */
+function onlyMoveFor(chances: number, otherwise: number) {
+	if (chances > WINNING && otherwise <= WINNING) return 'winning';
+	if (chances >= 100 - WINNING && otherwise < 100 - WINNING) return 'level';
+	return undefined;
+}
+
+/** A game rarely has more turns than this that are worth a look. */
+const MAX_MOMENTS = 5;
+
+/** The mistakes by either side that turned the game, in order. Keeps the biggest ones. */
+export function keyMoments(
+	moves: OpeningMove[],
+	evaluations: (Evaluation | undefined)[],
+	verdicts: (Verdict | undefined)[]
+): number[] {
+	const standing = (index: number, turn: Color) => {
+		const line = evaluations[index]?.lines[0];
+		if (!line) return undefined;
+		const chances = whiteChances(line.score, turn);
+		return chances > WINNING ? 'white' : chances < 100 - WINNING ? 'black' : 'even';
+	};
+	return moves
+		.map(({ color, after }, index) => ({
+			index,
+			loss: verdicts[index]?.loss ?? 0,
+			turned:
+				isMistake(verdicts[index]?.label) &&
+				standing(index, color) !== standing(index + 1, after.turn)
+		}))
+		.filter(({ turned }) => turned)
+		.sort((a, b) => b.loss - a.loss)
+		.slice(0, MAX_MOMENTS)
+		.map(({ index }) => index)
+		.sort((a, b) => a - b);
 }
 
 /** Whether the opponent had just gone wrong, and the move only gave that back. */
@@ -166,11 +215,8 @@ function isMiss({ evaluations }: Context, ply: number, chancesAfter: number): bo
 /** How much more the opponent can win after a move than before it, less what the move took. */
 function sacrificed(before: Position, move: OpeningMove): number {
 	if (before.isCheck()) return 0;
-	const passed = before.clone();
-	passed.turn = opposite(before.turn);
-	passed.epSquare = undefined;
 	const gainOf = (position: Position) => bestPrize(position)?.gain ?? 0;
-	return gainOf(move.after) - gainOf(passed) - captured(before, move);
+	return gainOf(move.after) - gainOf(pass(before)) - captured(before, move);
 }
 
 function captured(before: Position, { move }: OpeningMove): number {
@@ -178,32 +224,11 @@ function captured(before: Position, { move }: OpeningMove): number {
 	return piece && piece.color !== before.turn ? valueOf(piece.role) : 0;
 }
 
-function reasonFor(
-	before: Position,
-	move: OpeningMove,
-	best: Evaluation['lines'][number],
-	reply: Evaluation['lines'][number]
-): Reason | undefined {
-	if ('mate' in reply.score && reply.score.mate > 0) {
-		return { type: 'allows-mate', moves: reply.score.mate };
-	}
-	if ('mate' in best.score && best.score.mate > 0) {
-		return { type: 'misses-mate', moves: best.score.mate };
-	}
-	const lost = wonBy(move.after, reply.moves[0], captured(before, move));
-	if (lost) return { type: 'loses-piece', ...lost };
-	const missed = wonBy(before, best.moves[0]);
-	if (missed) return { type: 'misses-piece', ...missed };
-	return undefined;
-}
-
-/** The piece a move wins by simply taking it, if that's worth more than what was paid for it. */
-function wonBy(position: Position, uci: string | undefined, paid = 0) {
-	const square = uci && parseSquare(uci.slice(2, 4));
-	if (square === undefined || square === '') return undefined;
-	const role = position.board.getRole(square);
-	if (!role || exchange(position, square) - paid < WORTH_MENTIONING) return undefined;
-	return { role, square: makeSquare(square) };
+/** What the opponent took just before, and where. */
+function takenBefore({ start, moves }: Context, ply: number): Target | undefined {
+	const previous = moves[ply - 1];
+	const role = previous && takenBy(moves[ply - 2]?.after ?? start, previous);
+	return role && { role, square: previous.to };
 }
 
 function hasChoice(position: Position): boolean {
